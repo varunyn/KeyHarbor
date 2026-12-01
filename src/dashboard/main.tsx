@@ -28,7 +28,6 @@ const App = () => {
     openDialog,
     removeVault,
     projects,
-    navigate,
     syncAt,
     now,
     dialogStateRef,
@@ -76,20 +75,10 @@ const App = () => {
         openCreateVault={openCreateVault}
         openImportVault={openImportVault}
         projectsCount={projects.length}
-        navigate={navigate}
+        closeSidebar={closeSidebar}
         syncAt={syncAt}
         now={now}
         dialogStateRef={dialogStateRef}
-      />
-      <button
-        type="button"
-        className={cn(
-          "dash-sidebar-scrim fixed inset-0 z-40 bg-black/50 backdrop-blur-xs transition-opacity min-[861px]:hidden",
-          sidebarOpen ? "block opacity-100" : "hidden opacity-0"
-        )}
-        hidden={!sidebarOpen}
-        aria-label={t("project.sidebar.collapse")}
-        onClick={closeSidebar}
       />
       <main className="dash-main bg-background flex min-w-0 flex-1 flex-col overflow-hidden">
         <DashboardHeader

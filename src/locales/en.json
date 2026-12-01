@@ -1,5 +1,6 @@
 {
   "common": {
+    "appName": "KeyHarbor",
     "cancel": "Cancel",
     "confirm": "Confirm",
     "save": "Save",
@@ -85,7 +86,6 @@
       "count": "{{count}} projects",
       "countOne": "1 project"
     },
-    "vaultDefault": "System",
     "viewToggle": {
       "grid": "Grid view",
       "list": "List view",
@@ -823,6 +823,8 @@
   "vault": {
     "selector": {
       "buttonLabel": "Vault",
+      "activeVault": "Vault: {{name}}",
+      "openManager": "{{vault}}. Manage Vaults on Projects.",
       "newVault": "New Vault",
       "importVault": "Import Vault"
     },

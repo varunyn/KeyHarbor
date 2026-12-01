@@ -9,7 +9,7 @@ const existingFileLineLimits = {
   "src/main.ts": 2478,
   "src/modules/agent-proxy-coordinator.ts": 988,
   "src/project/components.tsx": 1358,
-  "src/project/main.tsx": 3345,
+  "src/project/main.tsx": 3339,
   "src/renderer/reconciliation.tsx": 525,
   "src/renderer/screens.tsx": 1552,
   "test/agent-proxy.test.ts": 741,

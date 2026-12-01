@@ -2,8 +2,9 @@ import { useEffect, useSyncExternalStore } from "react";
 
 const preferenceKey = "keyharbor.sidebar.expanded";
 const preferenceChanged = "keyharbor:sidebar-preference-changed";
+const narrowSidebarQuery = "(width < 861px)";
 let storageUnavailable = false;
-let fallbackOpen = window.matchMedia("(min-width: 861px)").matches;
+let fallbackOpen = !window.matchMedia(narrowSidebarQuery).matches;
 
 const readSidebarOpen = () => {
   if (storageUnavailable) {
@@ -38,7 +39,7 @@ const closeSidebar = () => {
 };
 
 export const closeNarrowSidebar = () => {
-  if (window.matchMedia("(max-width: 860px)").matches) {
+  if (window.matchMedia(narrowSidebarQuery).matches && readSidebarOpen()) {
     closeSidebar();
   }
 };
@@ -57,6 +58,13 @@ const subscribe = (onChange: () => void) => {
 export const useSidebarState = () => {
   const open = useSyncExternalStore(subscribe, readSidebarOpen);
   useEffect(() => {
+    try {
+      if (window.localStorage.getItem(preferenceKey) === null) {
+        window.localStorage.setItem(preferenceKey, String(fallbackOpen));
+      }
+    } catch {
+      storageUnavailable = true;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||

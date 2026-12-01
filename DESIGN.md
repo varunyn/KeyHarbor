@@ -13,7 +13,7 @@ KeyHarbor is a local secrets workspace. Keep the interface compact, consistent a
 
 ## Keep pages consistent
 
-Home, Project, and Access Logs share navigation, sidebar sizing, typography, and icon sizes. Page headings use 24px, controls and navigation 13px, secondary text 12px, and interface icons default to 16px. Reuse shared classes instead of inventing a scale for each page.
+Home, Project, Access Logs, and Settings use the same sidebar. The active Vault appears below the KeyHarbor logo, above Projects, Activity, and Settings. Selecting the Vault on any page opens its management menu on Projects. Project pages show their secret views below the primary navigation. Page headings use 24px, controls and navigation 13px, secondary text 12px, and interface icons default to 16px. Reuse shared classes instead of inventing a scale for each page.
 
 Use open page layouts with a clear heading and restrained dividers rather than nested cards around every section. The Project heading identifies the Project, keeps primary actions beside it, and groups Environment selection with the real summary. Search and filters precede the table; required configuration follows it. The Project heading, toolbar, table, and configuration section fill the available workspace width with consistent edge padding; only forms such as Settings use a bounded content width. Settings uses the shared workspace navigation and separate Appearance, App behavior, Privacy and security, and Vault sections. Use theme colors for identity, active selection, and section icons; status colors must continue to reflect real data.
 
@@ -39,9 +39,9 @@ macOS uses the system interface font and native materials with accessibility fal
 | Colors, platform themes, sidebar width, icon scale | [theme.css](src/styles/theme.css) |
 | Text sizes and Tailwind theme mappings | [ui.css](src/styles/ui.css) |
 | Shared controls and menus | [renderer/ui](src/renderer/ui/README.md) |
-| Workspace navigation | [workspace-shell.tsx](src/renderer/workspace-shell.tsx), [nav-bar.tsx](src/renderer/ui/nav-bar.tsx) |
+| Workspace navigation | [workspace-sidebar.tsx](src/renderer/ui/workspace-sidebar.tsx), [workspace-shell.tsx](src/renderer/workspace-shell.tsx), [nav-bar.tsx](src/renderer/ui/nav-bar.tsx) |
 | Saved sidebar state | [use-sidebar-state.ts](src/renderer/use-sidebar-state.ts) |
 | Native window framing | [window-chrome.tsx](src/renderer/window-chrome.tsx) |
 | Shared native zoom | [workspace-navigation.ts](src/modules/workspace-navigation.ts) |
 
-Load `common.css`, `theme.css`, `ui.css`, then page CSS. Keep exact values in code. When changing shared UI, verify Home, Project, and Access Logs at normal and narrow widths in both themes.
+Load `common.css`, `theme.css`, `ui.css`, then page CSS. Keep exact values in code. When changing shared UI, verify Home, Project, Access Logs, and Settings at normal and narrow widths in both themes.

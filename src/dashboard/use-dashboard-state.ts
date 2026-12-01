@@ -5,6 +5,7 @@ import type {
   ProjectStatistics,
   VaultListEntry,
 } from "../project/bridge";
+import { vaultMenuHash } from "../renderer/ui/vault-sidebar-entry";
 import { useSidebarState } from "../renderer/use-sidebar-state";
 import { selectActiveVault } from "./dashboard-data";
 import type {
@@ -31,7 +32,9 @@ export const useDashboardState = () => {
   const [search, setSearch] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
-  const [menu, setMenu] = useState<string | null>(null);
+  const [menu, setMenu] = useState<string | null>(() =>
+    window.location.hash === vaultMenuHash ? "vaults" : null
+  );
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [form, setForm] = useState<DialogForm>(blankForm);
   const [actionBusy, setActionBusy] = useState<string | null>(null);

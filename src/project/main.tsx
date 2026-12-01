@@ -18,7 +18,10 @@ import {
 import { ActionMenu } from "../renderer/ui/action-menu";
 import { Button } from "../renderer/ui/button";
 import { cn } from "../renderer/ui/utils";
-import { useSidebarState } from "../renderer/use-sidebar-state";
+import {
+  closeNarrowSidebar,
+  useSidebarState,
+} from "../renderer/use-sidebar-state";
 import { useTimedClipboard } from "../renderer/use-timed-clipboard";
 import { nativeWindowStyles } from "../renderer/window-chrome";
 import type {
@@ -2834,8 +2837,8 @@ const ProjectApp = () => {
         setMenu(null);
       } else if (overlayMode && inspectorOpen) {
         setInspectorOpen(false);
-      } else if (indexOpen && window.matchMedia("(max-width: 860px)").matches) {
-        closeSidebar();
+      } else {
+        closeNarrowSidebar();
       }
     };
     const onKey = (event: KeyboardEvent) => {
@@ -2889,11 +2892,9 @@ const ProjectApp = () => {
     menu,
     overlayMode,
     inspectorOpen,
-    indexOpen,
     visible,
     selected,
     closeModal,
-    closeSidebar,
     selectKey,
     setInspectorOpen,
     setMenu,
@@ -2943,7 +2944,7 @@ const ProjectApp = () => {
       >
         <ProjectSidebar
           indexOpen={indexOpen}
-          nav={nav}
+          closeSidebar={closeSidebar}
           view={view}
           setView={setView}
           totalCount={entries.length}
@@ -2952,13 +2953,6 @@ const ProjectApp = () => {
             entries.filter((entry) => favorites.includes(entry.key)).length
           }
           syncAt={syncAt}
-        />
-        <button
-          type="button"
-          className="max-[860px]:fixed max-[860px]:inset-0 max-[860px]:z-40 max-[860px]:bg-black/50 max-[860px]:backdrop-blur-[2px] min-[861px]:hidden"
-          hidden={!indexOpen}
-          aria-label={t("project.sidebar.collapse")}
-          onClick={closeSidebar}
         />
         <main className="secrets-main bg-background flex h-full min-w-0 flex-1 flex-col overflow-hidden">
           <ProjectTopbar

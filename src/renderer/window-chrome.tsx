@@ -10,7 +10,7 @@ export const nativeWindowStyles = {
   selectedNavigation:
     "in-[.mac-native-window]:bg-secondary in-[.mac-native-window]:text-foreground",
   sidebar:
-    "in-[.mac-native-window]:bg-background/90 in-[.mac-opaque-window]:bg-card in-[.mac-native-window]:motion-reduce:transition-none in-[.mac-native-window]:max-[860px]:top-[48px] in-[.mac-native-window]:max-[860px]:h-[calc(100dvh-48px)] in-[.mac-native-window]:max-[860px]:bg-card",
+    "in-[.mac-native-window]:bg-background/90 in-[.mac-opaque-window]:bg-card in-[.mac-native-window]:max-[861px]:top-[48px] in-[.mac-native-window]:max-[861px]:h-[calc(100dvh-48px)] in-[.mac-native-window]:max-[861px]:bg-card",
   toolbar:
     "in-[.mac-native-window]:bg-background in-[.mac-native-window]:backdrop-blur-none",
 } as const;

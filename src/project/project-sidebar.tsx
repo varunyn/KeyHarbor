@@ -1,15 +1,17 @@
-import logoUrl from "../assets/icon.png";
-import { i18n } from "../renderer/i18n";
+import { useRendererTranslation } from "../renderer/providers";
 import { Button } from "../renderer/ui/button";
 import { cn } from "../renderer/ui/utils";
-import { nativeWindowStyles } from "../renderer/window-chrome";
+import {
+  sidebarItemClass,
+  WorkspaceSidebar,
+} from "../renderer/ui/workspace-sidebar";
 import { Icon } from "./components";
 import { relative } from "./secret-presentation";
 
 export type ProjectView = "all" | "attention" | "recent" | "favorites";
 interface ProjectSidebarProps {
   indexOpen: boolean;
-  nav: (href: string) => void;
+  closeSidebar: () => void;
   view: ProjectView;
   setView: (view: ProjectView) => void;
   totalCount: number;
@@ -17,7 +19,6 @@ interface ProjectSidebarProps {
   favoriteCount: number;
   syncAt: number;
 }
-const t = (key: string, vars?: Record<string, unknown>) => i18n.t(key, vars);
 const viewItems = [
   { icon: "list", label: "project.sidebar.viewAll", value: "all" },
   {
@@ -28,54 +29,6 @@ const viewItems = [
   { icon: "clock", label: "project.sidebar.viewRecent", value: "recent" },
   { icon: "star", label: "project.sidebar.viewFavorites", value: "favorites" },
 ] as const;
-
-const railButtonClass = (indexOpen: boolean, selected: boolean) =>
-  cn(
-    "flex transition-colors",
-    selected && nativeWindowStyles.selectedNavigation,
-    selected
-      ? "bg-primary/10 text-primary hover:bg-primary/15 font-semibold"
-      : "text-muted-foreground hover:text-foreground hover:bg-secondary font-medium",
-    indexOpen
-      ? "h-9 w-full items-center justify-start gap-2.5 rounded-lg px-2.5 text-sm"
-      : "relative size-10 items-center justify-center rounded-xl p-0"
-  );
-
-interface RailButtonProps {
-  indexOpen: boolean;
-  selected?: boolean;
-  icon: string;
-  label: string;
-  id?: string;
-  onClick?: () => void;
-  current?: boolean;
-}
-
-const RailButton = ({
-  indexOpen,
-  selected = false,
-  icon,
-  label,
-  id,
-  onClick,
-  current,
-}: RailButtonProps) => (
-  <Button
-    variant="ghost"
-    size="sm"
-    type="button"
-    className={railButtonClass(indexOpen, selected)}
-    id={id}
-    aria-current={current ? "location" : undefined}
-    aria-pressed={current ? undefined : selected || undefined}
-    title={label}
-    aria-label={label}
-    onClick={onClick}
-  >
-    <Icon name={icon} className={indexOpen ? "size-4" : "size-4.5"} />
-    {indexOpen && <span className="flex-1 text-left">{label}</span>}
-  </Button>
-);
 
 interface ViewButtonProps {
   indexOpen: boolean;
@@ -100,7 +53,7 @@ const ViewButton = ({
     variant="ghost"
     size="sm"
     type="button"
-    className={railButtonClass(indexOpen, selected)}
+    className={sidebarItemClass(indexOpen, selected)}
     aria-pressed={selected}
     title={tooltip}
     aria-label={tooltip}
@@ -127,7 +80,7 @@ const ViewButton = ({
 
 export const ProjectSidebar = ({
   indexOpen,
-  nav,
+  closeSidebar,
   view,
   setView,
   totalCount,
@@ -135,6 +88,7 @@ export const ProjectSidebar = ({
   favoriteCount,
   syncAt,
 }: ProjectSidebarProps) => {
+  const { t } = useRendererTranslation();
   const viewCounts: Record<ProjectView, number | null> = {
     all: totalCount,
     attention,
@@ -145,66 +99,11 @@ export const ProjectSidebar = ({
     time: relative(new Date(syncAt).toISOString()),
   });
   return (
-    <aside
-      className={cn(
-        nativeWindowStyles.sidebar,
-        "bg-secondary/30 border-border/60 relative z-50 flex h-full shrink-0 flex-col border-r transition-[width,transform] duration-200 ease-out max-[860px]:fixed max-[860px]:inset-y-0 max-[860px]:left-0 max-[860px]:z-50 max-[860px]:shadow-2xl",
-        indexOpen
-          ? "w-[var(--ui-sidebar-width)] p-3 max-[860px]:translate-x-0"
-          : "items-center p-2 max-[860px]:-translate-x-full min-[861px]:w-[64px]"
-      )}
-      id="indexPanel"
-      aria-label={t("project.a11y.indexLabel")}
+    <WorkspaceSidebar
+      activePage="projects"
+      open={indexOpen}
+      onClose={closeSidebar}
     >
-      <div
-        className={cn(
-          "flex items-center gap-2",
-          indexOpen ? "mb-6 w-full px-1 py-2" : "mb-1 flex-col px-0 py-0.5"
-        )}
-      >
-        <img src={logoUrl} alt="" className="size-8 shrink-0 rounded-lg" />
-        {indexOpen && (
-          <span className="text-foreground flex-1 truncate text-sm font-semibold tracking-tight">
-            KeyHarbor
-          </span>
-        )}
-      </div>
-      {!indexOpen && (
-        <div
-          className="border-border/60 my-1 w-7 border-t"
-          aria-hidden="true"
-        />
-      )}
-      <nav
-        className={cn(
-          "my-1 flex flex-col gap-1",
-          indexOpen ? "w-full" : "w-full items-center"
-        )}
-        aria-label={t("project.a11y.primaryNav")}
-      >
-        <RailButton
-          indexOpen={indexOpen}
-          selected
-          icon="folder"
-          label={t("dashboard.sidebar.navProjects")}
-          onClick={() => nav("dashboard.html")}
-          current
-        />
-        <RailButton
-          indexOpen={indexOpen}
-          icon="clock"
-          label={t("project.sidebar.navActivity")}
-          id="navActivity"
-          onClick={() => nav("logs.html")}
-        />
-        <RailButton
-          indexOpen={indexOpen}
-          icon="settings"
-          label={t("project.sidebar.navSettings")}
-          id="navSettings"
-          onClick={() => nav("settings.html")}
-        />
-      </nav>
       {indexOpen ? (
         <p className="text-muted-foreground mt-6 mb-2 px-2.5 text-[11px] font-semibold tracking-wider uppercase">
           {t("project.sidebar.viewsLabel")}
@@ -261,6 +160,6 @@ export const ProjectSidebar = ({
           </span>
         )}
       </div>
-    </aside>
+    </WorkspaceSidebar>
   );
 };
