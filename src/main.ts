@@ -2350,7 +2350,12 @@ const buildAppMenu = () => {
   template.push(
     {
       label: "Edit",
-      submenu: [{ role: "cut" }, { role: "copy" }, { role: "paste" }],
+      submenu: [
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
     },
     {
       label: "View",
