@@ -126,8 +126,8 @@ export const useDashboardDialogs = (state: DashboardState) => {
   const setField = (field: keyof DialogForm, value: string) =>
     setForm((current) => ({
       ...current,
-      [field]: value,
       error: field === "error" ? value : "",
+      [field]: value,
     }));
 
   return {

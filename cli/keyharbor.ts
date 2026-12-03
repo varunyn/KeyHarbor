@@ -233,170 +233,115 @@ const handleRun = async () => {
     process.exit(1);
   }
 };
+const requestData = async (action: string, data: Record<string, string>) => {
+  const response = await sendRequest(action, data);
+  if (!response.success) {
+    throw new Error(response.error);
+  }
+  return response.data;
+};
+
 const handleGet = async () => {
   if (args.length < 3) {
     console.error("Usage: keyharbor get <project> <key>");
     process.exit(1);
   }
   const [projectName, key] = args.slice(1);
-  try {
-    const response = await sendRequest(
-      "getSecret",
-      withSelectors({ key, projectName })
-    );
-    if (response.success) {
-      console.log(response.data?.value ?? response.data);
-    } else {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
-  }
+  const secret = await requestData(
+    "getSecret",
+    withSelectors({ key, projectName })
+  );
+  console.log(secret?.value ?? secret);
 };
+
 const handleSet = async () => {
   if (args.length < 4) {
     console.error("Usage: keyharbor set <project> <key> <value>");
     process.exit(1);
   }
   const [projectName, key, value] = args.slice(1);
-  try {
-    const response = await sendRequest(
-      "setSecret",
-      withSelectors({ key, projectName, value })
-    );
-    if (response.success) {
-      const environmentLabel = environmentName
-        ? ` in environment "${environmentName}"`
-        : "";
-      console.log(
-        `Secret "${key}" set successfully in project "${projectName}"${environmentLabel}`
-      );
-    } else {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
-  }
+  await requestData("setSecret", withSelectors({ key, projectName, value }));
+  const environmentLabel = environmentName
+    ? ` in environment "${environmentName}"`
+    : "";
+  console.log(
+    `Secret "${key}" set successfully in project "${projectName}"${environmentLabel}`
+  );
 };
+
 const handleEnvironments = async () => {
   if (args.length < 2) {
     console.error("Usage: keyharbor environments <project>");
     process.exit(1);
   }
   const [projectName] = args.slice(1);
-  try {
-    const response = await sendRequest(
-      "listEnvironments",
-      withVault({ projectName })
+  const environments = await requestData(
+    "listEnvironments",
+    withVault({ projectName })
+  );
+  if (!Array.isArray(environments) || environments.length === 0) {
+    console.log(`No environments found in project "${projectName}"`);
+    return;
+  }
+  console.log(`Environments in project "${projectName}":`);
+  for (const environment of environments) {
+    const defaultMarker = environment.isDefault ? " (default)" : "";
+    console.log(
+      `  ${environment.name}${defaultMarker} — ${environment.secretCount} secret(s)`
     );
-    if (response.success) {
-      const environments = response.data;
-      if (!Array.isArray(environments) || environments.length === 0) {
-        console.log(`No environments found in project "${projectName}"`);
-      } else {
-        console.log(`Environments in project "${projectName}":`);
-        for (const environment of environments) {
-          const defaultMarker = environment.isDefault ? " (default)" : "";
-          console.log(
-            `  ${environment.name}${defaultMarker} — ${environment.secretCount} secret(s)`
-          );
-        }
-      }
-    } else {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
   }
 };
+
 const handleVaults = async () => {
-  try {
-    const response = await sendRequest("listVaults", {});
-    if (response.success) {
-      const vaults = response.data;
-      if (vaults.length === 0) {
-        console.log("No vaults found");
-      } else {
-        console.log("Vaults:");
-        for (const vault of vaults) {
-          const offlineMarker = vault.status === "offline" ? " (offline)" : "";
-          console.log(`  ${vault.name}${offlineMarker} — ${vault.path}`);
-        }
-      }
-    } else {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
+  const vaults = await requestData("listVaults", {});
+  if (vaults.length === 0) {
+    console.log("No vaults found");
+    return;
+  }
+  console.log("Vaults:");
+  for (const vault of vaults) {
+    const offlineMarker = vault.status === "offline" ? " (offline)" : "";
+    console.log(`  ${vault.name}${offlineMarker} — ${vault.path}`);
   }
 };
+
 const handleCreate = async () => {
   if (args.length < 2) {
     console.error("Usage: keyharbor create <project>");
     process.exit(1);
   }
   const [projectName] = args.slice(1);
-  // Project creation is a grouping operation, so an explicit --env is rejected
-  // rather than silently ignored.
   if (environmentName) {
     console.error(
       "Error: --env is not valid for project creation. Environments are managed in the KeyHarbor desktop app."
     );
     process.exit(1);
   }
-  try {
-    const response = await sendRequest(
-      "createProject",
-      withVault({ projectName })
-    );
-    if (response.success) {
-      if (response.data && response.data.created === false) {
-        console.log(`Project "${projectName}" already exists`);
-      } else {
-        console.log(`Project "${projectName}" created successfully`);
-      }
-    } else {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
+  const project = await requestData(
+    "createProject",
+    withVault({ projectName })
+  );
+  if (project?.created === false) {
+    console.log(`Project "${projectName}" already exists`);
+  } else {
+    console.log(`Project "${projectName}" created successfully`);
   }
 };
+
 const handleList = async () => {
-  try {
-    const response = await sendRequest("listProjects", withVault({}));
-    if (response.success) {
-      const projects = response.data;
-      if (projects.length === 0) {
-        console.log("No projects found");
-      } else {
-        console.log("Projects:");
-        for (const project of projects) {
-          const environmentLabel = Number.isInteger(project.environmentCount)
-            ? `, ${project.environmentCount} environment(s)`
-            : "";
-          console.log(
-            `  ${project.name} (${project.secretCount} secrets${environmentLabel})`
-          );
-        }
-      }
-    } else {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
+  const projects = await requestData("listProjects", withVault({}));
+  if (projects.length === 0) {
+    console.log("No projects found");
+    return;
+  }
+  console.log("Projects:");
+  for (const project of projects) {
+    const environmentLabel = Number.isInteger(project.environmentCount)
+      ? `, ${project.environmentCount} environment(s)`
+      : "";
+    console.log(
+      `  ${project.name} (${project.secretCount} secrets${environmentLabel})`
+    );
   }
 };
 const main = async () => {
@@ -466,8 +411,6 @@ const main = async () => {
     }
   }
 };
-/** Omitted Environment selectors stay omitted so the server applies its fixed default. */
-/** Metadata-only Environment discovery. Never Environment-scoped and never returns values. */
 process.on("uncaughtException", (error) => {
   console.error(`Uncaught exception: ${error.message}`);
   process.exit(1);

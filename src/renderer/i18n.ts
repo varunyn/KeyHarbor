@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 type Translations = Record<string, unknown>;
 type Listener = () => void;
 class RendererI18n {
@@ -109,6 +107,3 @@ class RendererI18n {
   }
 }
 export const i18n = new RendererI18n();
-export interface TranslationProviderProps {
-  children: ReactNode;
-}

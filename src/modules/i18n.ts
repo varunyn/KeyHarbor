@@ -159,7 +159,7 @@ class I18n {
         `\\{\\{${escapeRegExp(placeholder)}\\}\\}`,
         "gu"
       );
-      result = result.replace(pattern, () => String(value));
+      result = result.replaceAll(pattern, () => String(value));
     }
 
     return result;

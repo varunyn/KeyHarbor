@@ -7,7 +7,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "./dialog";
@@ -57,34 +56,6 @@ export const ModalTitle = ({
   >
     {children}
   </DialogTitle>
-);
-
-export const ModalDescription = ({
-  children,
-  className,
-  id,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof DialogDescription>) => (
-  <DialogDescription
-    id={id}
-    className={cn("text-muted-foreground mt-1 text-xs", className)}
-    {...props}
-  >
-    {children}
-  </DialogDescription>
-);
-
-export const ModalFooter = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <DialogFooter
-    className={cn(
-      "border-border mt-6 flex justify-end gap-2 border-t pt-4",
-      className
-    )}
-    {...props}
-  />
 );
 
 export interface ModalDialogProps {

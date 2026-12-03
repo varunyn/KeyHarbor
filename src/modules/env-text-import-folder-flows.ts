@@ -147,8 +147,9 @@ export class FolderImportFlows {
       }
       handoffs.push(handoff);
     }
-    [state.folderHandoff] = handoffs;
-    this.queue = handoffs.slice(1);
+    const [first, ...rest] = handoffs;
+    state.folderHandoff = first;
+    this.queue = rest;
     this.choices.clear();
     return { success: true as const };
   }

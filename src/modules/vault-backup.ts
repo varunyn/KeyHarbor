@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import CryptoUtil = require("./crypto");
 import ProjectConfigurationBaseline = require("./project-configuration-baseline");
 import {
@@ -39,22 +38,7 @@ export interface VaultBackupHost {
   ) => void;
 }
 
-export const publishImmutableBackup = (
-  targetPath: string,
-  bytes: Buffer
-): boolean => {
-  if (fs.existsSync(targetPath)) {
-    return false;
-  }
-  const temporaryPath = `${targetPath}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`;
-  fs.writeFileSync(temporaryPath, bytes, { flag: "wx", mode: 0o600 });
-  try {
-    fs.linkSync(temporaryPath, targetPath);
-    return true;
-  } finally {
-    fs.unlinkSync(temporaryPath);
-  }
-};
+export { publishImmutableBackup } from "./vault-manager-helpers";
 
 export const captureProjectBackupSnapshot = (
   vault: VaultBackupHost,

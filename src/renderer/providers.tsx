@@ -115,9 +115,3 @@ export const RendererProviders = ({ children }: { children: ReactNode }) => {
     </TranslationReady.Provider>
   );
 };
-export const usePagehide = (cleanup: () => void) => {
-  useEffect(() => {
-    window.addEventListener("pagehide", cleanup);
-    return () => window.removeEventListener("pagehide", cleanup);
-  }, [cleanup]);
-};

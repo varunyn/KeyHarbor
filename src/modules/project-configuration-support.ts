@@ -1,5 +1,13 @@
+import {
+  canonical,
+  describeTarget,
+  randomHandle,
+  remember,
+  safeError,
+  sameTarget,
+} from "./env-text-import-support";
 import type { BoundaryValue, CodedError } from "./env-text-import-types";
-import { isRecordValue, isStringValue } from "./env-text-import-validation";
+import { isStringValue } from "./env-text-import-validation";
 import type {
   BaselineIdentity,
   ConfigCoordinatorState,
@@ -7,7 +15,6 @@ import type {
   ConfigurationFailure,
   ConfigurationReview,
   ReviewBinding,
-  ReviewTarget,
 } from "./project-configuration-types";
 import { validConfigTarget } from "./project-configuration-validation";
 import type {
@@ -16,19 +23,15 @@ import type {
   ReviewSession,
 } from "./review-contracts";
 
-const crypto = require("node:crypto");
-
-export const MAX_TRACKED_REVIEWS = 8;
-
-export const randomHandle = (): string =>
-  crypto.randomBytes(32).toString("base64url");
-
-export const safeError = (code: string): CodedError => {
-  // SAFETY: Error.code is an established Node/CommonJS extension used as a machine-readable failure key.
-  const error = new Error(code) as CodedError;
-  error.code = code;
-  return error;
-};
+export {
+  canonical,
+  describeTarget,
+  publicTarget,
+  randomHandle,
+  remember,
+  safeError,
+  sameTarget,
+} from "./env-text-import-support";
 
 interface ConfigErrorMessages {
   CONFIGURATION_COMMIT_FAILED: string;
@@ -81,54 +84,6 @@ export const failure = (code: string, error: string): ConfigurationFailure => ({
   success: false,
 });
 
-export const remember = <T>(map: Map<string, T>, key: string, value: T) => {
-  map.set(key, value);
-  while (map.size > MAX_TRACKED_REVIEWS) {
-    const oldest = map.keys().next();
-    if (!oldest.done) {
-      map.delete(oldest.value);
-    }
-  }
-};
-
-export const canonical = (value: BoundaryValue): string => {
-  if (value === null) {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(canonical).join(",")}]`;
-  }
-  if (!isRecordValue(value)) {
-    return JSON.stringify(value);
-  }
-  const keys = Object.keys(value);
-  keys.sort();
-  return `{${keys
-    .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
-    .join(",")}}`;
-};
-
-export const sameTarget = (
-  left: ReviewBinding,
-  right: ReviewBinding
-): boolean =>
-  left.transitionId === right.transitionId &&
-  left.activeVaultId === right.activeVaultId &&
-  left.vaultId === right.vaultId &&
-  left.vaultInstanceId === right.vaultInstanceId &&
-  left.projectName === right.projectName &&
-  left.projectIncarnation === right.projectIncarnation &&
-  left.environmentId === right.environmentId &&
-  left.environmentName === right.environmentName &&
-  left.environmentIncarnation === right.environmentIncarnation;
-
-export const publicTarget = (target: ReviewBinding): ReviewTarget => ({
-  environmentId: target.environmentId,
-  environmentName: target.environmentName,
-  projectName: target.projectName,
-  vaultName: target.vaultName,
-});
-
 export const baselineIdentity = (
   baseline: ReviewBaseline | null
 ): BaselineIdentity => ({
@@ -143,34 +98,6 @@ export const sameBaselineIdentity = (
   Boolean(left && right) &&
   left.exists === right.exists &&
   left.revision === right.revision;
-
-export const describeTarget = (
-  session: ReviewSession,
-  activeVault: ReviewVault,
-  selector: BoundaryValue,
-  project: { incarnation: string | null }
-): ReviewBinding => {
-  const state = session.snapshot();
-  const vaultName =
-    session.vaultManager
-      ?.getVaultList?.()
-      // SAFETY: vault list entries carry string ids; find the active Vault name.
-      .find(({ id }: { id: string }) => id === state.activeVaultId)?.name ||
-    "System";
-  const identity = activeVault.getEnvironmentTargetIdentity(selector);
-  return {
-    activeVaultId: state.activeVaultId,
-    environmentId: identity.environmentId,
-    environmentIncarnation: identity.environmentIncarnation,
-    environmentName: identity.environmentName,
-    projectIncarnation: project.incarnation,
-    projectName: identity.projectName,
-    transitionId: state.transitionId,
-    vaultId: activeVault.getVaultId(),
-    vaultInstanceId: activeVault.getVaultInstanceId(),
-    vaultName,
-  };
-};
 
 export const describeTargetOrNull = (
   session: ReviewSession,

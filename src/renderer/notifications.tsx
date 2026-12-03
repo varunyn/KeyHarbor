@@ -1,11 +1,4 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 interface Notice {
@@ -32,9 +25,6 @@ export const notificationManager = {
     this.show(message, "warning");
   },
 };
-const NoticeContext = createContext<(notice: Notice) => void>(() => {
-  // Notifications are ignored until a viewport is mounted.
-});
 export const NotificationViewport = ({ children }: { children: ReactNode }) => {
   const [notice, setNotice] = useState<Notice | null>(null);
   const timeout = useRef<number | null>(null);
@@ -60,7 +50,7 @@ export const NotificationViewport = ({ children }: { children: ReactNode }) => {
     ? { error: "x", success: "check", warning: "circle-alert" }[notice.type]
     : "check";
   return (
-    <NoticeContext.Provider value={push}>
+    <>
       {children}
       {notice && (
         <div
@@ -100,7 +90,6 @@ export const NotificationViewport = ({ children }: { children: ReactNode }) => {
           </div>
         </div>
       )}
-    </NoticeContext.Provider>
+    </>
   );
 };
-export const useNotifications = () => useContext(NoticeContext);

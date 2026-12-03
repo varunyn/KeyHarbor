@@ -279,8 +279,8 @@ const openPersistentTunnel = async (
   assert.match(connectResponse, /^HTTP\/1\.[01] 200\b/u);
   const secure = tls.connect({
     ca: session.caCertificate,
+    host: destination.hostname,
     rejectUnauthorized: true,
-    servername: destination.hostname,
     socket,
   });
   secure.setTimeout(10_000);
