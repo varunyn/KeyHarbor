@@ -184,6 +184,12 @@ keyharbor run --project=myapp -- docker compose up
 
 KeyHarbor ships with a Model Context Protocol (MCP v2) server over stdio. AI coding agents can inspect configuration requirements and read or set secrets under strict user approval.
 
+### Create a secret without giving the agent its value
+
+Ask the agent to call `create_secret` with `projectName`, `key`, and optionally `environmentName` and `vaultName`. KeyHarbor opens a desktop approval showing the destination and key. Paste into **Secret value** and select **Save secret**. The tool returns only success or an error. An existing key in that Environment cannot be overwritten with this tool.
+
+Clients with MCP URL elicitation can offer an **Open** action. It follows a temporary loopback link that opens the KeyHarbor prompt. The link carries no secret and grants no write access. Otherwise, KeyHarbor opens the desktop prompt directly. The request expires after two minutes, so set the MCP client's tool timeout to at least three minutes. `create_secret` is available in `--secretless` mode too.
+
 ### Use credentials without returning their values
 
 Start the MCP server with `keyharbor mcp --secretless` to expose metadata and credential-use tools without the raw-secret read/write tools. The existing MCP mode remains available for workflows that deliberately need secret values.
@@ -270,6 +276,7 @@ tool_timeout_sec = 60
 - `create_project`: Create a new project workspace.
 - `list_secret_keys`: Enumerate key names in a project environment (metadata-only, requires read approval).
 - `get_secret` / `get_secrets`: Fetch one or more secret values (prompts desktop approval).
+- `create_secret`: Create a new secret by entering its value in KeyHarbor (available in `--secretless` mode).
 - `set_secrets`: Store or update one or multiple secrets in batch (prompts desktop approval).
 
 ---

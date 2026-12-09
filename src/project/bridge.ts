@@ -410,7 +410,7 @@ export interface ApprovalRequest {
   environmentId?: string;
   environmentName?: string;
   keys?: string[];
-  action?: "read" | "write" | "connect" | "use";
+  action?: "read" | "write" | "connect" | "use" | "createSecret";
   channel?: string;
   origin?: string;
   method?: string;
@@ -424,6 +424,11 @@ export interface ApprovalRequest {
   customTrust?: boolean;
 }
 
+export interface ApprovalBridge {
+  onData: (callback: (request: ApprovalRequest) => void) => Unsubscribe;
+  respond: (approved: boolean, channel: string, secretValue?: string) => void;
+}
+
 export interface SettingsBridge {
   onCloseBehaviorChanged: (
     callback: (behavior: AppSettings["closeBehavior"]) => void
@@ -433,6 +438,7 @@ export interface SettingsBridge {
 }
 
 export type KeyHarborBridge = ProjectBridge & {
+  approval: ApprovalBridge;
   vault: ProjectBridge["vault"] & {
     setup: (password: string) => Promise<BridgeResult>;
     unlock: (password: string) => Promise<BridgeResult>;

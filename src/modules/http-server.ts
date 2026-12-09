@@ -9,6 +9,7 @@ import {
   httpActionGetBatchSecrets,
   httpActionGetSecret,
   httpActionSetSecret,
+  httpActionCreateSecret,
   httpActionCreateProject,
   httpActionSetBatchSecrets,
 } from "./http-server-actions";
@@ -154,9 +155,10 @@ class HttpServer {
   }
   async handleAction(
     action: unknown,
-    data: unknown
+    data: unknown,
+    requestSignal: AbortSignal | null = null
   ): Promise<HttpActionResponse> {
-    return await httpHandleAction(this, action, data);
+    return await httpHandleAction(this, action, data, requestSignal);
   }
   async _handleVaultAction(
     action: string,
@@ -189,6 +191,9 @@ class HttpServer {
       }
       case "setSecret": {
         return await this._actionSetSecret(safeData, vault, signal);
+      }
+      case "createSecret": {
+        return await httpActionCreateSecret(this, safeData, vault, signal);
       }
       case "createProject": {
         return await this._actionCreateProject(safeData, vault, signal);

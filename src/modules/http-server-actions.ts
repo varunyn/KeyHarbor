@@ -5,6 +5,7 @@ import type {
   HttpActionResponse,
   HttpVault,
 } from "./http-server-contracts";
+import { isSecretCreationKey, isSecretCreationValue } from "./secret-creation";
 
 const deniedApproval = (reason?: string): HttpActionResponse => ({
   error: `Access denied: ${reason || "User denied"}`,
@@ -161,6 +162,59 @@ export const httpActionGetSecret = async (
   }
   bridge._logCompletedRead(captured, [key]);
   return { data: value, success: true };
+};
+
+export const httpActionCreateSecret = async (
+  bridge: HttpServer,
+  data: ActionData,
+  vault: HttpVault,
+  signal: AbortSignal | null
+): Promise<HttpActionResponse> => {
+  const { key } = data;
+  if (!isSecretCreationKey(key) || Object.hasOwn(data, "value")) {
+    return {
+      error: "A valid secret key is required. Enter its value in KeyHarbor.",
+      success: false,
+    };
+  }
+  const captured = bridge._captureTarget(vault, data);
+  const existed = Object.hasOwn(bridge._readSecrets(vault, captured), key);
+  const decision = await bridge.requestBatchApproval(
+    bridge._approvalRequest(captured, [key], "createSecret"),
+    signal
+  );
+  if (!decision.approved) {
+    return {
+      error: `Access denied: ${decision.reason || "User denied"}`,
+      success: false,
+    };
+  }
+  if (!isSecretCreationValue(decision.secretValue)) {
+    return { error: "Enter a secret value in KeyHarbor", success: false };
+  }
+  bridge._throwIfAborted(signal);
+  bridge._assertFreshTarget(vault, captured);
+  if (existed) {
+    return {
+      error: "A secret with this key already exists in the target Environment",
+      success: false,
+    };
+  }
+  if (Object.hasOwn(bridge._readSecrets(vault, captured), key)) {
+    throw staleTargetError();
+  }
+  vault.setSecret(captured.target, key, decision.secretValue);
+  await vault.saveNow();
+  bridge.logger?.logAccess?.(
+    "Secret written",
+    captured.identity.projectName,
+    [key],
+    {
+      ...bridge._logTarget(captured),
+      outcome: "approved",
+    }
+  );
+  return { success: true };
 };
 
 export const httpActionSetSecret = async (

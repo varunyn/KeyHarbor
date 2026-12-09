@@ -12,15 +12,17 @@ import * as z from "zod/v4";
 import keyHarborClient from "./keyharbor-client.js";
 import { registerAgentTools } from "./keyharbor-mcp-agent-tools.mjs";
 import {
+  callKeyHarbor,
   isToolError,
   optionalEnvironment,
   optionalVault,
   projectName,
+  requestData,
   secretKey,
-  toolError,
   toolResult,
 } from "./keyharbor-mcp-protocol.mjs";
 import type { ToolCall } from "./keyharbor-mcp-protocol.mjs";
+import { registerSecretCreation } from "./keyharbor-mcp-secret-creation.mjs";
 
 const { sendRequest } = keyHarborClient;
 const { version: APP_VERSION } = createRequire(import.meta.url)(
@@ -52,47 +54,15 @@ const readOnlyAnnotations = {
   readOnlyHint: true,
 };
 
-/**
- * Omits the Environment selector entirely when it was not supplied so the
- * server applies its fixed default instead of the caller guessing one.
- */
-const requestData = (
-  vaultName: string | undefined,
-  data: Record<string, unknown> = {},
-  environmentName?: string
-) => ({
-  ...data,
-  ...(vaultName ? { vaultName } : {}),
-  ...(environmentName === undefined ? {} : { environmentName }),
-});
-
-const callKeyHarbor = async (
-  client: ToolCall,
-  action: string,
-  data: Record<string, unknown> = {}
-): Promise<unknown> => {
-  try {
-    const response = (await client(action, data)) as
-      | { success?: boolean; data?: unknown; error?: string }
-      | undefined;
-    if (!response?.success) {
-      return toolError(response?.error || "KeyHarbor request failed");
-    }
-    return response.data;
-  } catch (error) {
-    return toolError(error instanceof Error ? error.message : String(error));
-  }
-};
-
 export const createKeyHarborMcpServer = (
-  client: ToolCall = sendRequest as ToolCall,
+  client: ToolCall = sendRequest,
   options: { secretless?: boolean } = {}
 ) => {
   const server = new McpServer(
     { name: "keyharbor", version: APP_VERSION },
     {
       instructions:
-        "KeyHarbor stores secrets locally. Each Project contains independent Environments. Project creation, secret-key listing, reads, and writes require explicit approval in the KeyHarbor desktop app. Discover Environments with list_environments and select one explicitly with environmentName when the user asks for a non-default Environment; omitting environmentName always targets the Project's fixed default. Request only the minimum secrets needed and never echo secret values unless the user explicitly asks.",
+        "To ask the user to enter a new secret, call create_secret with its destination and key name, then direct the user to the KeyHarbor desktop prompt. Never ask for its value in chat. KeyHarbor stores secrets locally. Project Environments are independent, and external credential access requires explicit desktop approval. Discover Environments with list_environments; omitting environmentName targets the Project's fixed default.",
     }
   );
 
@@ -420,15 +390,14 @@ export const createKeyHarborMcpServer = (
     );
   }
 
+  registerSecretCreation(server, client);
   registerAgentTools(server, client);
 
   return server;
 };
 
 export const runKeyHarborMcpServer = (secretless = false) =>
-  serveStdio(() =>
-    createKeyHarborMcpServer(sendRequest as ToolCall, { secretless })
-  );
+  serveStdio(() => createKeyHarborMcpServer(sendRequest, { secretless }));
 
 if (
   process.argv[1] &&

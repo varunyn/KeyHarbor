@@ -17,6 +17,7 @@ const SENSITIVE_ACTIONS = new Set<string>([
   "getBatchSecrets",
   "getSecret",
   "setSecret",
+  "createSecret",
   "createProject",
   "setBatchSecrets",
   "listVaults",
@@ -44,7 +45,8 @@ export const httpGetVault = async (
 export const httpHandleAction = async (
   bridge: HttpServer,
   action: Parameters<HttpServer["handleAction"]>[0],
-  data: Parameters<HttpServer["handleAction"]>[1]
+  data: Parameters<HttpServer["handleAction"]>[1],
+  requestSignal: AbortSignal | null
 ): Promise<HttpActionResponse> => {
   if (action === "status") {
     return {
@@ -88,7 +90,11 @@ export const httpHandleAction = async (
     }
     return await bridge.vaultSession.withActiveSession(
       async (sessionContext: HttpSessionContext) => {
-        const signal = sessionContext?.signal ?? null;
+        const sessionSignal = sessionContext?.signal ?? null;
+        const signal =
+          requestSignal && sessionSignal
+            ? AbortSignal.any([requestSignal, sessionSignal])
+            : (requestSignal ?? sessionSignal);
         bridge._throwIfAborted(signal);
         if (action === "listVaults") {
           const list = sessionContext?.vaults?.list;

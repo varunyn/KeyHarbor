@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" source(none);
 @source "../renderer/ui";
+@source "../approval";
 @source "../dashboard";
 @source "../project";
 @source "../logs";

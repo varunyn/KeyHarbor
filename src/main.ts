@@ -1,6 +1,5 @@
-import type { AgentProxyApprovalRequest } from "./modules/agent-proxy-contracts";
-import { AGENT_APPROVAL_TIMEOUT_MS } from "./modules/agent-proxy-timeouts";
-import { notifyApproval } from "./modules/approval-notification";
+import { showDesktopApproval } from "./modules/approval-window";
+import type { ApprovalRequest } from "./modules/approval-window";
 import {
   createSettingsStore,
   normalizeSettings,
@@ -37,7 +36,6 @@ const {
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
-const crypto = require("node:crypto");
 const { URL } = require("node:url");
 const windowStateKeeper = require("electron-window-state");
 
@@ -66,29 +64,6 @@ const { registerProjectSecretsIpc } = require("./modules/project-secrets-ipc");
 const {
   registerProjectTransferIpc,
 } = require("./modules/project-transfer-ipc");
-
-/** Authoritative, session-bound identity captured for review and approval. */
-interface ApprovalTarget {
-  vaultId: string | null;
-  vaultName: string;
-  vaultInstanceId: string | null;
-  sessionTransitionId: number | string | undefined;
-  projectName: string;
-  projectIncarnation: string | null;
-  environmentId: string;
-  environmentName: string;
-  environmentIncarnation: string | null;
-}
-
-type ApprovalRequest = ApprovalTarget & {
-  keys: string[];
-  action: "read" | "write" | "connect" | "use";
-} & Partial<Omit<AgentProxyApprovalRequest, "action">>;
-
-interface ApprovalDecision {
-  approved: boolean;
-  reason?: string;
-}
 
 interface SessionSnapshot {
   state: string;
@@ -281,212 +256,22 @@ const attachVaultConflictNotifier = () => {
 const getSystemVault = () => (vaultManager ? vaultManager.systemVault : null);
 
 const showApprovalDialog = (
-  request: Partial<ApprovalRequest>,
+  request: ApprovalRequest,
   signal: AbortSignal | null = null
-): Promise<ApprovalDecision> => {
-  const projectName = request?.projectName || "";
-  const keys = Array.isArray(request?.keys) ? request.keys : [];
-  const action = request.action ?? "read";
-  const isAgentRequest = action === "connect" || action === "use";
-  // Convert native window, IPC, and abort events into one settled approval decision.
-  // eslint-disable-next-line promise/avoid-new
-  return new Promise<ApprovalDecision>((resolve) => {
-    let approvalWindow: InstanceType<typeof BrowserWindow> | null = null;
-    let isResolved = false;
-    let approvalDeadline: ReturnType<typeof setTimeout> | null = null;
-    let channelName = "";
-    let responseHandler:
-      | ((event: Electron.IpcMainEvent, approved: unknown) => void)
-      | null = null;
-    let abortHandler: (() => void) | null = null;
-    let dismissNotification: (() => void) | undefined;
-
-    const targetLog = {
-      action,
-      environmentId: request?.environmentId,
-      environmentName: request?.environmentName,
-      projectName,
-      vaultId: request?.vaultId ?? null,
-      vaultInstanceId: request?.vaultInstanceId ?? null,
-    };
-
-    const cleanup = () => {
-      pendingApprovals.delete(channelName);
-      // eslint-disable-next-line no-use-before-define -- Approval callbacks run after the desktop lifecycle is initialized.
-      updateTrayMenu();
-      dismissNotification?.();
-      dismissNotification = undefined;
-      if (approvalDeadline) {
-        clearTimeout(approvalDeadline);
-      }
-      if (channelName && responseHandler) {
-        try {
-          ipcMain.removeListener(channelName, responseHandler);
-        } catch {
-          // Best-effort desktop cleanup must not replace the primary action result.
-        }
-      }
-      if (signal && abortHandler) {
-        signal.removeEventListener("abort", abortHandler);
-      }
-      if (approvalWindow && !approvalWindow.isDestroyed()) {
-        approvalWindow.close();
-        approvalWindow = null;
-      }
-    };
-
-    const doResolve = (result: ApprovalDecision) => {
-      if (isResolved) {
-        return;
-      }
-      isResolved = true;
-      cleanup();
-      resolve(result);
-    };
-
-    abortHandler = () =>
-      doResolve({ approved: false, reason: "Session closing" });
-    if (signal?.aborted) {
-      abortHandler();
-      return;
-    }
-    signal?.addEventListener("abort", abortHandler, { once: true });
-    if (isAgentRequest) {
-      approvalDeadline = setTimeout(
-        () => doResolve({ approved: false, reason: "Approval expired" }),
-        AGENT_APPROVAL_TIMEOUT_MS
-      );
-    }
-
-    try {
-      approvalWindow = new BrowserWindow({
-        alwaysOnTop: true,
-        backgroundColor: getThemeBackgroundColor(
-          nativeTheme.shouldUseDarkColors
-        ),
-        frame: false,
-        height: isAgentRequest ? 650 : 390,
-        icon: path.join(__dirname, "assets", "icon.png"),
-        modal: true,
-        parent: mainWindow,
-        resizable: false,
-        webPreferences: {
-          contextIsolation: true,
-          nodeIntegration: false,
-          preload: path.join(__dirname, "preload.js"),
-        },
-        width: isAgentRequest ? 560 : 450,
-      });
-
-      loadRendererPage(approvalWindow, "approval.html");
-
-      if (process.platform === "win32") {
-        approvalWindow.setMenu(null);
-      }
-
-      channelName = `approval-response-${crypto.randomBytes(16).toString("hex")}`;
-
-      responseHandler = (event, approved) => {
-        if (!approvalWindow || approvalWindow.isDestroyed()) {
-          return;
-        }
-        if (event?.sender?.id !== approvalWindow.webContents.id) {
-          return;
-        }
-        // The key ARRAY is passed so every structured access event carries
-        // one exact key, matching usage views on fields rather than substrings.
-        if (approved) {
-          doResolve({ approved: true });
-        } else {
-          if (!isAgentRequest) {
-            logger?.logAccess(`Access denied (${action})`, projectName, keys, {
-              ...targetLog,
-              outcome: "denied",
-            });
-          }
-          doResolve({ approved: false, reason: "User denied" });
-        }
-      };
-
-      ipcMain.once(channelName, responseHandler);
-
-      approvalWindow.webContents.setWindowOpenHandler(({ url }) => {
-        openExternalSafely(url);
-        return { action: "deny" };
-      });
-
-      approvalWindow.webContents.on("will-navigate", (event, url) => {
-        if (typeof url === "string" && url.startsWith("file://")) {
-          return;
-        }
-        event.preventDefault();
-        openExternalSafely(url);
-      });
-
-      approvalWindow.on("close", () => {
-        if (!isResolved) {
-          if (!isAgentRequest) {
-            logger?.logAccess(`Access denied (${action})`, projectName, keys, {
-              ...targetLog,
-              outcome: "denied",
-            });
-          }
-          doResolve({ approved: false, reason: "Dialog closed" });
-        }
-      });
-
-      approvalWindow.webContents.once("did-finish-load", () => {
-        if (isResolved || !approvalWindow || approvalWindow.isDestroyed()) {
-          return;
-        }
-        pendingApprovals.set(channelName, approvalWindow);
-        // eslint-disable-next-line no-use-before-define -- Renderer load is asynchronous and occurs after menu setup.
-        updateTrayMenu();
-        approvalWindow.webContents.send("approval:data", {
-          action,
-          allowPrivateNetwork: request.allowPrivateNetwork,
-          bodyBytes: request.bodyBytes,
-          bodyPreview: request.bodyPreview,
-          channel: channelName,
-          customTrust: request.customTrust,
-          environmentId: request.environmentId,
-          environmentName: request.environmentName,
-          keys,
-          method: request.method,
-          methods: request.methods,
-          origin: request.origin,
-          path: request.path,
-          pathPrefixes: request.pathPrefixes,
-          projectName,
-          requestDigest: request.requestDigest,
-          vaultName: request.vaultName,
-        });
-        dismissNotification = notifyApproval(
-          approvalWindow,
-          i18n?.t("approval.notificationTitle") ?? "KeyHarbor approval needed",
-          i18n?.t("approval.notificationBody") ??
-            "Open KeyHarbor to review a pending access request.",
-          () =>
-            logger?.logApp(
-              "Approval notification unavailable; desktop review remains open"
-            )
-        );
-      });
-
-      approvalWindow.webContents.on(
-        "did-fail-load",
-        (event, errorCode, errorDescription) => {
-          doResolve({
-            approved: false,
-            reason: `Failed to load dialog: ${errorDescription}`,
-          });
-        }
-      );
-    } catch (error) {
-      doResolve({ approved: false, reason: `Error: ${error.message}` });
-    }
+) =>
+  showDesktopApproval(request, signal, {
+    getThemeBackgroundColor,
+    i18n,
+    loadRendererPage,
+    logger,
+    mainWindow,
+    openExternalSafely,
+    pendingApprovals,
+    screenCaptureProtection: () =>
+      loadSettings().screenCaptureProtection !== false,
+    // eslint-disable-next-line no-use-before-define -- Approval callbacks run after desktop initialization.
+    updateTrayMenu,
   });
-};
 
 const ensureHttpServerStarted = async () => {
   if (!vaultManager || !logger) {

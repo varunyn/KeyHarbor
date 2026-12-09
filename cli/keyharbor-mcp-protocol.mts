@@ -3,7 +3,8 @@ import * as z from "zod/v4";
 
 export type ToolCall = (
   action: string,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  signal?: AbortSignal
 ) => Promise<unknown>;
 
 export const optionalVault = z
@@ -40,3 +41,41 @@ export const isToolError = (value: unknown): value is CallToolResult =>
     typeof value === "object" &&
     (value as { isError?: unknown }).isError === true
   );
+
+/**
+ * Omits the Environment selector entirely when it was not supplied so the
+ * server applies its fixed default instead of the caller guessing one.
+ */
+export const requestData = (
+  vaultName: string | undefined,
+  data: Record<string, unknown> = {},
+  environmentName?: string
+) => {
+  const request = { ...data };
+  if (vaultName) {
+    request.vaultName = vaultName;
+  }
+  if (environmentName !== undefined) {
+    request.environmentName = environmentName;
+  }
+  return request;
+};
+
+export const callKeyHarbor = async (
+  client: ToolCall,
+  action: string,
+  data: Record<string, unknown> = {},
+  signal?: AbortSignal
+): Promise<unknown> => {
+  try {
+    const response = (await client(action, data, signal)) as
+      | { success?: boolean; data?: unknown; error?: string }
+      | undefined;
+    if (!response?.success) {
+      return toolError(response?.error || "KeyHarbor request failed");
+    }
+    return response.data;
+  } catch (error) {
+    return toolError(error instanceof Error ? error.message : String(error));
+  }
+};

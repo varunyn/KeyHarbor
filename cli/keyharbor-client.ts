@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import { AGENT_CONNECTION_TIMEOUT_MS } from "../src/modules/agent-proxy-timeouts.js";
 import { getAppDataPath } from "../src/modules/app-data-path.js";
+import { SECRET_CREATION_TIMEOUT_MS } from "../src/modules/secret-creation.js";
 
 /** Environment protocol version required for explicit Environment requests. */
 const REQUIRED_ENVIRONMENT_PROTOCOL_VERSION = 1;
@@ -12,6 +13,10 @@ const REQUIRED_ENVIRONMENT_PROTOCOL_VERSION = 1;
 const KEYHARBOR_DIR = getAppDataPath();
 const SERVER_INFO_PATH = path.join(KEYHARBOR_DIR, "server-info.json");
 const REQUEST_TIMEOUT_MS = 30_000;
+const APPROVAL_TIMEOUTS = new Map([
+  ["createAgentSession", AGENT_CONNECTION_TIMEOUT_MS],
+  ["createSecret", SECRET_CREATION_TIMEOUT_MS + 15_000],
+]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
 interface ServerInfo {
@@ -101,6 +106,7 @@ const postRequestWithCallback = (
   serverInfo: ServerInfo,
   action: string,
   data: RequestData,
+  signal: AbortSignal | undefined,
   complete: ResponseCallback
 ): void => {
   const requestData = JSON.stringify({
@@ -119,6 +125,7 @@ const postRequestWithCallback = (
       method: "POST",
       path: "/",
       port: serverInfo.port,
+      signal,
     },
     (res) => {
       // Decode across chunk boundaries so multi-byte Secret values remain intact.
@@ -165,14 +172,9 @@ const postRequestWithCallback = (
   req.on("error", (error) => {
     complete(new Error(`Could not connect to KeyHarbor: ${error.message}`));
   });
-  req.setTimeout(
-    action === "createAgentSession"
-      ? AGENT_CONNECTION_TIMEOUT_MS
-      : REQUEST_TIMEOUT_MS,
-    () => {
-      req.destroy(new Error("KeyHarbor request timed out"));
-    }
-  );
+  req.setTimeout(APPROVAL_TIMEOUTS.get(action) ?? REQUEST_TIMEOUT_MS, () => {
+    req.destroy(new Error("KeyHarbor request timed out"));
+  });
   req.end(requestData);
 };
 
@@ -181,9 +183,10 @@ const postRequestAsync = promisify(postRequestWithCallback);
 const postRequest = async (
   serverInfo: ServerInfo,
   action: string,
-  data: RequestData
+  data: RequestData,
+  signal?: AbortSignal
 ): Promise<ActionResponse> => {
-  const response = await postRequestAsync(serverInfo, action, data);
+  const response = await postRequestAsync(serverInfo, action, data, signal);
   if (!response) {
     throw new Error("Invalid response from KeyHarbor: missing action result");
   }
@@ -197,9 +200,10 @@ const hasExplicitEnvironmentSelector = (data: RequestData): boolean =>
 
 /** Older dispatchers ignore selectors; probe before sending a sensitive action. */
 const assertEnvironmentProtocolSupported = async (
-  serverInfo: ServerInfo
+  serverInfo: ServerInfo,
+  signal?: AbortSignal
 ): Promise<void> => {
-  const status = await postRequest(serverInfo, "status", {});
+  const status = await postRequest(serverInfo, "status", {}, signal);
   if (
     !status.success ||
     !isRecord(status.data) ||
@@ -214,7 +218,8 @@ const assertEnvironmentProtocolSupported = async (
 
 const sendRequest = async (
   action: string,
-  data: RequestData = {}
+  data: RequestData = {},
+  signal?: AbortSignal
 ): Promise<ActionResponse> => {
   const serverInfo = getServerInfo();
   if (!serverInfo) {
@@ -223,9 +228,9 @@ const sendRequest = async (
     );
   }
   if (hasExplicitEnvironmentSelector(data) && action !== "status") {
-    await assertEnvironmentProtocolSupported(serverInfo);
+    await assertEnvironmentProtocolSupported(serverInfo, signal);
   }
-  return postRequest(serverInfo, action, data);
+  return postRequest(serverInfo, action, data, signal);
 };
 
 const client = {

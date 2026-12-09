@@ -16,7 +16,7 @@ export interface CapturedTarget {
   vaultName: string;
   vaultInstanceId: string | null;
 }
-export type HttpApprovalAction = "read" | "write";
+export type HttpApprovalAction = "read" | "write" | "createSecret";
 export interface HttpApprovalRequest {
   vaultId: string | null;
   vaultName: string;
@@ -31,6 +31,7 @@ export interface HttpApprovalRequest {
 export interface HttpApprovalDecision {
   approved: boolean;
   reason?: string;
+  secretValue?: string;
 }
 export type HttpApprovalCallback = (
   request: HttpApprovalRequest,

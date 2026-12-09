@@ -1,13 +1,28 @@
+import type { ApprovalBridge, ApprovalRequest } from "./project/bridge";
+
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
+
+const approval: ApprovalBridge = {
+  onData: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: ApprovalRequest
+    ) => listener(request);
+    ipcRenderer.on("approval:data", handler);
+    return () => ipcRenderer.removeListener("approval:data", handler);
+  },
+  respond: (approved, channel, secretValue) => {
+    if (channel) {
+      ipcRenderer.send(channel, approved, secretValue);
+    }
+  },
+};
 
 const api = {
   app: {
     quit: () => ipcRenderer.invoke("app:quit"),
   },
-  approval: {
-    onResponse: (listener) => ipcRenderer.on("approval:response", listener),
-    sendData: (data) => ipcRenderer.send("approval:data", data),
-  },
+  approval,
   cli: {
     check: () => ipcRenderer.invoke("cli:check"),
     install: () => ipcRenderer.invoke("cli:install"),
@@ -253,15 +268,3 @@ const api = {
 contextBridge.exposeInMainWorld("keyharbor", api);
 contextBridge.exposeInMainWorld("platform", process.platform);
 contextBridge.exposeInMainWorld("isDev", process.argv.includes("--dev"));
-contextBridge.exposeInMainWorld("electronAPI", {
-  onApprovalData: (listener) => {
-    const handler = (_event, data) => listener(data);
-    ipcRenderer.on("approval:data", handler);
-    return () => ipcRenderer.removeListener("approval:data", handler);
-  },
-  sendApprovalResponse: (approved, channel) => {
-    if (channel) {
-      ipcRenderer.send(channel, approved);
-    }
-  },
-});

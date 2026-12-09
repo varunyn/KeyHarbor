@@ -158,7 +158,16 @@ export const httpHandleRequest = async (
       body && typeof body === "object" && "data" in body
         ? body.data
         : undefined;
-    const result = await bridge.handleAction(action, data);
+    const controller = action === "createSecret" ? new AbortController() : null;
+    res.once("close", () => {
+      if (!res.writableFinished) {
+        controller?.abort(new Error("Secret creation cancelled"));
+      }
+    });
+    const result = await bridge.handleAction(action, data, controller?.signal);
+    if (res.destroyed) {
+      return;
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(result));
   } catch (error) {
