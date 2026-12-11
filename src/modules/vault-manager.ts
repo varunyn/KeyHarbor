@@ -2,12 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { fingerprintFile } from "./vault-helpers.js";
+import type { KeyRotationParticipant } from "./vault-key-rotation.js";
 import {
   finishUnlock,
   ensureSystemVaultInstance,
   sealAllVaults,
 } from "./vault-manager-activation.js";
 import {
+  createConfigKeyRotation,
   defaultVaultsConfig,
   markConfigDirty,
   saveConfig,
@@ -337,7 +339,8 @@ class VaultManager {
 
   async changeSystemPassword(
     currentPassword: string,
-    newPassword: string
+    newPassword: string,
+    participants: readonly KeyRotationParticipant[] = []
   ): Promise<{ rotated: boolean }> {
     if (!this.systemVault || this.systemVault.isLocked) {
       throw new Error("System Vault is locked");
@@ -359,8 +362,11 @@ class VaultManager {
         throw error;
       }
     }
-    await this.systemVault.changePassword(currentPassword, newPassword);
-    saveConfig(this);
+    // The configuration holds secondary Vault keys, so it commits with the Vault.
+    await this.systemVault.changePassword(currentPassword, newPassword, [
+      createConfigKeyRotation(this),
+      ...participants,
+    ]);
     return { rotated: true };
   }
 

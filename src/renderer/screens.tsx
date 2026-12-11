@@ -689,9 +689,9 @@ export const LockScreen = () => {
               setTouchStatus((prev) => ({ ...prev, enabled: false }));
             }
             const passwordError =
-              result.error && result.error !== "Invalid password"
-                ? result.error
-                : t("lock.invalidPassword");
+              result.error === "Invalid password"
+                ? t("lock.invalidPassword")
+                : vaultErrorMessage(result, t("lock.invalidPassword"));
             setUnlockError(
               method === "touch" ? t("lock.touchIdFailed") : passwordError
             );

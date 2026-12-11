@@ -1,3 +1,5 @@
+import type { FileReplacement } from "./vault-key-rotation";
+
 const fs = require("node:fs");
 const CryptoUtil = require("./crypto");
 
@@ -41,13 +43,12 @@ class Logger {
   }
 
   /**
-   * Installs a replacement key and re-encrypts the existing log file with it, reading the
-   * file with the current key first. A file the current key cannot read is left untouched.
+   * Returns the log file re-encrypted with a replacement key without writing it or
+   * changing the installed key. A file the current key cannot read is left untouched.
    */
-  rotateEncryptionKey(nextKey: Buffer) {
+  prepareKeyRotation(nextKey: Buffer): FileReplacement[] {
     if (!this.encryptionKey || !fs.existsSync(this.logPath)) {
-      this.encryptionKey = nextKey;
-      return;
+      return [];
     }
     let logs: LogEntry[];
     try {
@@ -56,10 +57,21 @@ class Logger {
       console.error(
         "Existing log file could not be read; it was not re-encrypted"
       );
-      this.encryptionKey = nextKey;
-      return;
+      return [];
     }
-    this._persistLogs(logs, nextKey);
+    return [
+      {
+        nextBytes: CryptoUtil.encryptJson(logs, nextKey),
+        target: this.logPath,
+      },
+    ];
+  }
+
+  /** Installs a replacement key after re-encrypting the existing log file with it. */
+  rotateEncryptionKey(nextKey: Buffer) {
+    for (const { nextBytes } of this.prepareKeyRotation(nextKey)) {
+      this._writeLogBytes(nextBytes);
+    }
     this.encryptionKey = nextKey;
   }
 
@@ -210,7 +222,11 @@ class Logger {
   }
 
   _persistLogs(logs: LogEntry[], key: Buffer) {
-    fs.writeFileSync(this.logPath, CryptoUtil.encryptJson(logs, key));
+    this._writeLogBytes(CryptoUtil.encryptJson(logs, key));
+  }
+
+  _writeLogBytes(bytes: Buffer) {
+    fs.writeFileSync(this.logPath, bytes);
     try {
       fs.chmodSync(this.logPath, 0o600);
     } catch {

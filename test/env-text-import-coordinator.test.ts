@@ -802,7 +802,7 @@ test("an import concurrent with an in-flight save is included in the persisted V
     source: "text",
   });
 
-  const originalWriteFile = fs.promises.writeFile;
+  const originalOpen = fs.promises.open;
   let started!: () => void;
   // oxlint-disable-next-line promise/avoid-new -- The harness exposes explicit settlement to control lifecycle and callback timing.
   const writeStarted = new Promise<void>((resolve) => {
@@ -814,16 +814,16 @@ test("an import concurrent with an in-flight save is included in the persisted V
     release = resolve;
   });
   let pauseNextVaultWrite = true;
-  fs.promises.writeFile = async (...args) => {
+  fs.promises.open = async (...args) => {
     if (pauseNextVaultWrite && String(args[0]).includes("vault-v2.enc.")) {
       pauseNextVaultWrite = false;
       started();
       await writeGate;
     }
-    return originalWriteFile(...args);
+    return originalOpen(...args);
   };
   t.after(() => {
-    fs.promises.writeFile = originalWriteFile;
+    fs.promises.open = originalOpen;
   });
 
   const pendingSave = session.withActiveSession(({ activeVault }) =>
@@ -884,19 +884,19 @@ test("a queued commit revalidates session target, clear generation, and relevant
     .find(({ name }) => name === "secondary").id;
   const coordinator = new EnvTextImportCoordinator({ session });
 
-  const originalWriteFile = fs.promises.writeFile;
+  const originalOpen = fs.promises.open;
   const nextGate: EnvTextImportSaveGateState = { current: null };
-  fs.promises.writeFile = async (...args) => {
+  fs.promises.open = async (...args) => {
     if (nextGate.current && String(args[0]).includes("vault-v2.enc.")) {
       const gate = nextGate.current;
       nextGate.current = null;
       gate.started();
       await gate.block;
     }
-    return originalWriteFile(...args);
+    return originalOpen(...args);
   };
   t.after(() => {
-    fs.promises.writeFile = originalWriteFile;
+    fs.promises.open = originalOpen;
   });
   const pauseSave = async () => {
     let started!: () => void;

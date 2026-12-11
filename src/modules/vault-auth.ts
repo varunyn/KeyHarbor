@@ -2,12 +2,25 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import CryptoUtil = require("./crypto");
 import VaultReconciliation = require("./vault-reconciliation");
-import { isObjectRecord, isString, sha256Hex } from "./vault-helpers";
+import {
+  copyJsonData,
+  isObjectRecord,
+  isString,
+  sha256Hex,
+} from "./vault-helpers";
+import {
+  recoverInterruptedKeyRotation,
+  replaceFilesAtomically,
+} from "./vault-key-rotation";
+import type { KeyRotationParticipant } from "./vault-key-rotation";
 import {
   normalizeVaultDataValue,
   VAULT_FORMAT_VERSION,
 } from "./vault-normalization";
-import { reconcileExternalChangeOrThrow } from "./vault-persistence";
+import {
+  reconcileExternalChangeOrThrow,
+  VAULT_EXTERNAL_CHANGE,
+} from "./vault-persistence";
 import type {
   VaultBoundaryValue,
   VaultData,
@@ -22,6 +35,7 @@ export const SEALED_DATA: VaultData = null!;
 export const SEALED_KEY: Buffer = null!;
 
 export interface VaultAuthHost {
+  dataDir: string;
   vaultPath: string;
   saltPath: string;
   versionedVaultPath: string;
@@ -47,6 +61,10 @@ export interface VaultAuthHost {
   _ensureUnlocked: () => void;
   _resetProjectIncarnations: () => void;
   _atomicWriteCurrent: (options?: { createOnly?: boolean }) => Promise<void>;
+  _enqueuePersistenceOperation: <T>(
+    operation: () => Promise<T> | T
+  ) => Promise<T>;
+  _installData: (data: VaultData) => void;
   seal: () => void;
   exists: () => boolean;
   _migrateLegacyFiles: () => Promise<boolean>;
@@ -238,7 +256,9 @@ export const loadVaultData = (
 };
 
 // Selects versioned files, falling back to legacy files that still need migration.
+// Settles an interrupted password change first so no file is read mid-rotation.
 const selectUnlockPaths = (vault: VaultAuthHost): boolean => {
+  recoverInterruptedKeyRotation(vault.dataDir);
   vault.vaultPath = vault.versionedVaultPath;
   vault.saltPath = vault.versionedSaltPath;
   if (!vault.exists()) {
@@ -334,10 +354,61 @@ export const verifyPassword = (
   }
 };
 
+// Re-encrypts the Vault under the new key together with every participant's files.
+// Runs synchronously inside the persistence queue so no save or log write interleaves.
+const commitKeyRotation = (
+  vault: VaultAuthHost,
+  newSalt: Buffer,
+  newKey: Buffer,
+  expectedSessionRevision: number,
+  participants: readonly KeyRotationParticipant[]
+): void => {
+  vault._ensureUnlocked();
+  if (vault.sessionRevision !== expectedSessionRevision) {
+    const error = new Error(
+      "Vault changed while preparing the password change"
+    );
+    error.code = "VAULT_REVISION_CHANGED";
+    throw error;
+  }
+  if (
+    vault._diskContentHash !== null &&
+    vault._currentDiskFingerprint() !== vault._diskContentHash
+  ) {
+    const error = new Error("Vault file changed before it could be replaced");
+    error.code = VAULT_EXTERNAL_CHANGE;
+    throw error;
+  }
+  const nextData = copyJsonData(vault.data);
+  const encryptedData = CryptoUtil.encryptJson(nextData, newKey);
+  replaceFilesAtomically(vault.dataDir, [
+    { nextBytes: encryptedData, target: vault.vaultPath },
+    {
+      nextBytes: Buffer.from(newSalt.toString("hex"), "utf-8"),
+      target: vault.saltPath,
+    },
+    ...participants.flatMap((participant) => participant.prepare(newKey)),
+  ]);
+  const previousKey = vault.key;
+  vault.key = newKey;
+  vault._setDiskHashFromCiphertext(encryptedData);
+  vault._installData(nextData);
+  vault._refreshSyncBaseline();
+  vault.persistedRevision = vault.currentRevision;
+  for (const participant of participants) {
+    participant.commit(newKey);
+  }
+  // The Vault now holds only the new key; the replaced key is unreferenced.
+  if (Buffer.isBuffer(previousKey)) {
+    previousKey.fill(0);
+  }
+};
+
 export const changePassword = async (
   vault: VaultAuthHost,
   currentPassword: string,
-  newPassword: string
+  newPassword: string,
+  participants: readonly KeyRotationParticipant[] = []
 ): Promise<void> => {
   vault._ensureUnlocked();
   if (!currentPassword || !newPassword) {
@@ -360,61 +431,23 @@ export const changePassword = async (
     await reconcileExternalChangeOrThrow(vault);
   }
 
+  const expectedSessionRevision = vault.sessionRevision;
   const newSalt = CryptoUtil.generateSalt();
   const newKey = CryptoUtil.deriveKey(newPassword, newSalt);
-  const previousKey = vault.key;
-  const previousVaultBytes = fs.readFileSync(vault.vaultPath);
-  const saltTemporaryPath = `${vault.saltPath}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`;
-  let vaultReencrypted = false;
-  let reencryptedVaultFingerprint: string | null = null;
-
-  vault.key = newKey;
   try {
-    await vault._atomicWriteCurrent();
-    vaultReencrypted = true;
-    reencryptedVaultFingerprint = vault._diskContentHash;
-    await fs.promises.writeFile(saltTemporaryPath, newSalt.toString("hex"), {
-      encoding: "utf-8",
-      mode: 0o600,
-    });
-    await fs.promises.chmod(saltTemporaryPath, 0o600);
-    // Replacing the salt is the final step: once it succeeds, nothing needs rollback.
-    await fs.promises.rename(saltTemporaryPath, vault.saltPath);
+    await vault._enqueuePersistenceOperation(() =>
+      commitKeyRotation(
+        vault,
+        newSalt,
+        newKey,
+        expectedSessionRevision,
+        participants
+      )
+    );
   } catch (error) {
-    vault.key = previousKey;
-    newKey.fill(0);
-    try {
-      await fs.promises.unlink(saltTemporaryPath);
-    } catch {
-      // Best-effort cleanup or recovery probing must preserve the primary result.
-    }
-    try {
-      if (
-        vaultReencrypted &&
-        vault._currentDiskFingerprint() === reencryptedVaultFingerprint
-      ) {
-        const vaultRollbackPath = `${vault.vaultPath}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.rollback`;
-        await fs.promises.writeFile(vaultRollbackPath, previousVaultBytes, {
-          mode: 0o600,
-        });
-        await fs.promises.rename(vaultRollbackPath, vault.vaultPath);
-        vault._setDiskHashFromCiphertext(previousVaultBytes);
-        vault._refreshSyncBaseline();
-      }
-    } catch (rollbackError) {
-      // SAFETY: Catch error is checked as an object record before extracting message.
-      const err = rollbackError as VaultBoundaryValue;
-      const msg =
-        isObjectRecord(err) && isString(err.message)
-          ? err.message
-          : String(rollbackError);
-      // eslint-disable-next-line no-console
-      console.error("Failed to roll back the vault password change:", msg);
+    if (vault.key !== newKey) {
+      newKey.fill(0);
     }
     throw error;
-  }
-  // The Vault now holds only the new key; the replaced key is unreferenced.
-  if (Buffer.isBuffer(previousKey)) {
-    previousKey.fill(0);
   }
 };

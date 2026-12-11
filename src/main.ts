@@ -921,10 +921,6 @@ const initializeApp = () => {
             }
           }
         }
-        const logsPath = path.join(KEYHARBOR_DIR, "logs.enc");
-        if (fs.existsSync(logsPath)) {
-          fs.unlinkSync(logsPath);
-        }
       },
     },
     settingsProvider: getVaultSessionPolicy,

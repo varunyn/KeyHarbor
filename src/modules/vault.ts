@@ -20,6 +20,7 @@ import {
   toggleProjectFavorite,
   toggleSecretFavorite,
 } from "./vault-favorites";
+import type { KeyRotationParticipant } from "./vault-key-rotation";
 import {
   atomicWriteCurrent,
   atomicWriteData,
@@ -79,8 +80,12 @@ class Vault extends VaultBase {
     seal(this);
   }
 
-  changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    return changePassword(this, currentPassword, newPassword);
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+    participants: readonly KeyRotationParticipant[] = []
+  ): Promise<void> {
+    return changePassword(this, currentPassword, newPassword, participants);
   }
 
   verifyPassword(password: string): boolean {

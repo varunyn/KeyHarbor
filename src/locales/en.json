@@ -846,6 +846,8 @@
       "passwordMismatch": "Passwords do not match",
       "passwordTooShort": "Use a master password of at least {{count}} characters",
       "nameReserved": "\"System\" is reserved. Choose another vault name.",
+      "passwordChangeInProgress": "An earlier password change is still being finished. Lock and unlock the vault, then try again.",
+      "passwordChangeRecoveryFailed": "An interrupted password change could not be completed safely, so the vault was not opened. Your previous files were kept.",
       "nameRequired": "Please enter a vault name",
       "pathRequired": "Please select a location",
       "passwordRequired": "Please enter the vault password",

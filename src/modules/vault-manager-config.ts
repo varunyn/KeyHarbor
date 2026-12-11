@@ -8,7 +8,10 @@ import {
   isObjectRecord,
   isString,
   sha256Hex,
+  syncDirectoryBestEffortSync,
+  writeFileDurablySync,
 } from "./vault-helpers.js";
+import type { KeyRotationParticipant } from "./vault-key-rotation.js";
 import { publishImmutableBackup } from "./vault-manager-helpers.js";
 import type {
   ConfigSaveResult,
@@ -166,7 +169,12 @@ const normalizeRecoveredVaultsConfig = (
   return normalized;
 };
 
-const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
+// Checks every save precondition and encrypts the configuration without writing
+// it, using the system Vault key unless a replacement key is supplied.
+const encryptConfigForSave = (
+  manager: VaultManagerHost,
+  replacementKey?: Buffer
+): Buffer => {
   if (
     !manager.systemVault ||
     manager.systemVault.isLocked ||
@@ -199,41 +207,38 @@ const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
     error.code = "VAULT_CONFIG_EXTERNAL_CHANGE";
     throw error;
   }
-  const encrypted = CryptoUtil.encryptJson(
+  return CryptoUtil.encryptJson(
     manager.vaultsConfig,
-    manager.systemVault.key
+    replacementKey ?? manager.systemVault.key
   );
+};
+
+const markConfigPersisted = (
+  manager: VaultManagerHost,
+  encrypted: Buffer
+): ConfigSaveResult => {
+  manager._configDiskHash = sha256Hex(encrypted);
+  manager.configPersistedRevision = manager.configCurrentRevision;
+  return {
+    revision: manager.configPersistedRevision,
+    status: "persisted",
+  };
+};
+
+const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
+  const encrypted = encryptConfigForSave(manager);
   const temporaryPath = `${manager.configPath}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`;
-  let fd;
   try {
-    fd = fs.openSync(temporaryPath, "wx", 0o600);
-    fs.writeFileSync(fd, encrypted);
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = undefined;
+    writeFileDurablySync(temporaryPath, encrypted);
     if (manager._configDiskHash === null) {
       fs.linkSync(temporaryPath, manager.configPath);
       fs.unlinkSync(temporaryPath);
     } else {
       fs.renameSync(temporaryPath, manager.configPath);
     }
-    try {
-      const directoryFd = fs.openSync(manager.keyharborDir, "r");
-      fs.fsyncSync(directoryFd);
-      fs.closeSync(directoryFd);
-    } catch {
-      // Best-effort cleanup or recovery probing must preserve the primary result.
-    }
-    manager._configDiskHash = sha256Hex(encrypted);
-    manager.configPersistedRevision = manager.configCurrentRevision;
-    return {
-      revision: manager.configPersistedRevision,
-      status: "persisted",
-    };
+    syncDirectoryBestEffortSync(manager.keyharborDir);
+    return markConfigPersisted(manager, encrypted);
   } catch (error) {
-    if (fd !== undefined) {
-      fs.closeSync(fd);
-    }
     try {
       fs.unlinkSync(temporaryPath);
     } catch {
@@ -241,6 +246,25 @@ const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
     }
     throw error;
   }
+};
+
+// Re-encrypts the configuration, which holds secondary Vault keys, with the
+// system Vault in one password-change transaction.
+const createConfigKeyRotation = (
+  manager: VaultManagerHost
+): KeyRotationParticipant => {
+  let encrypted: Buffer | null = null;
+  return {
+    commit: () => {
+      if (encrypted) {
+        markConfigPersisted(manager, encrypted);
+      }
+    },
+    prepare: (nextKey) => {
+      encrypted = encryptConfigForSave(manager, nextKey);
+      return [{ nextBytes: encrypted, target: manager.configPath }];
+    },
+  };
 };
 
 const loadVaultsConfig = (manager: VaultManagerHost, key: Buffer): void => {
@@ -299,6 +323,7 @@ const loadVaultsConfig = (manager: VaultManagerHost, key: Buffer): void => {
 
 export {
   assertLegacyConfigUnchanged,
+  createConfigKeyRotation,
   defaultVaultsConfig,
   loadVaultsConfig,
   markConfigDirty,

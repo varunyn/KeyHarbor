@@ -16,6 +16,12 @@ const messageForCode = (code: string | undefined): string | null => {
     case "VAULT_NAME_RESERVED": {
       return i18n.t("vault.notifications.nameReserved");
     }
+    case "VAULT_PASSWORD_CHANGE_IN_PROGRESS": {
+      return i18n.t("vault.notifications.passwordChangeInProgress");
+    }
+    case "VAULT_PASSWORD_CHANGE_RECOVERY_FAILED": {
+      return i18n.t("vault.notifications.passwordChangeRecoveryFailed");
+    }
     default: {
       return null;
     }

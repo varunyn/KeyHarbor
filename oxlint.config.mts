@@ -6,14 +6,14 @@ import react from "ultracite/oxlint/react";
 // Temporary ceilings for existing oversized files. Lower these as modules are split;
 // never raise a ceiling or add an exception to accommodate new code.
 const existingFileLineLimits = {
-  "src/main.ts": 1753,
+  "src/main.ts": 1749,
   "src/modules/agent-proxy-coordinator.ts": 979,
   "src/project/components.tsx": 1079,
   "src/project/main.tsx": 2960,
   "src/renderer/screens.tsx": 1150,
   "test/agent-proxy.test.ts": 741,
   "test/env-text-import-coordinator.test.ts": 1111,
-  "test/vault-reconciliation.test.ts": 775,
+  "test/vault-reconciliation.test.ts": 768,
   "test/vault-session-integration.test.ts": 545,
   "test/vault-session.test.js": 704,
 } satisfies Record<string, number>;

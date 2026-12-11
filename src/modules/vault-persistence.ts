@@ -1,6 +1,7 @@
 import VaultReconciliation = require("./vault-reconciliation");
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import CryptoUtil = require("./crypto");
 import {
   copyJsonData,
@@ -9,6 +10,8 @@ import {
   isString,
   requireVaultKey,
   sha256Hex,
+  syncDirectoryBestEffort,
+  writeFileDurably,
 } from "./vault-helpers";
 import { normalizeVaultDataValue } from "./vault-normalization";
 import type {
@@ -174,9 +177,7 @@ export const writeData = async (
   const expectedDiskFingerprint =
     options.expectedDiskFingerprint ?? vault._diskContentHash;
   try {
-    await fs.promises.writeFile(temporaryPath, encryptedData, {
-      mode: 0o600,
-    });
+    await writeFileDurably(temporaryPath, encryptedData);
     await fs.promises.chmod(temporaryPath, 0o600);
     if (
       vault.currentRevision !== startingRevision ||
@@ -200,6 +201,7 @@ export const writeData = async (
     } else {
       await fs.promises.rename(temporaryPath, vault.vaultPath);
     }
+    await syncDirectoryBestEffort(path.dirname(vault.vaultPath));
     vault._setDiskHashFromCiphertext(encryptedData);
     if (
       vault.currentRevision !== startingRevision ||

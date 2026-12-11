@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import Logger = require("./logger.js");
+import type { KeyRotationParticipant } from "./vault-key-rotation.js";
 import { delay, requireMethod, sessionError } from "./vault-session-helpers.js";
 import { startMonitors, stopMonitors } from "./vault-session-monitors.js";
 import type {
@@ -149,6 +151,36 @@ export const rollbackOpen = async (
   session._recovery = [];
 };
 
+// Rotates a logger that could not join the password-change transaction.
+const installRotatedLoggerKey = async (
+  session: VaultSessionHost,
+  key: Buffer
+): Promise<void> => {
+  const nextLoggerKey = Buffer.from(key);
+  if (session.logger) {
+    const logger = session.logger as {
+      installKey?: (k: Buffer) => Promise<void>;
+      rotateEncryptionKey?: (k: Buffer) => Promise<void> | void;
+      setEncryptionKey?: (k: Buffer) => Promise<void>;
+    };
+    // Rotation re-encrypts existing logs, so it must run while the old key is intact.
+    const install =
+      logger.rotateEncryptionKey ||
+      logger.setEncryptionKey ||
+      logger.installKey;
+    if (typeof install === "function") {
+      try {
+        await install.call(session.logger, nextLoggerKey);
+      } catch (error) {
+        nextLoggerKey.fill(0);
+        throw error;
+      }
+    }
+  }
+  clearLoggerKey(session);
+  session._loggerKey = nextLoggerKey;
+};
+
 export const createOperationContext = (
   session: VaultSessionHost,
   signal: AbortSignal
@@ -184,37 +216,35 @@ export const createOperationContext = (
         session.vaultManager,
         "changeSystemPassword"
       );
+      // A real logger re-encrypts its file inside the Vault's password-change
+      // transaction; other loggers rotate afterwards below.
+      let loggerRotated = false;
+      const participants: KeyRotationParticipant[] = [];
+      const { logger } = session;
+      if (logger instanceof Logger) {
+        participants.push({
+          commit: (nextKey) => {
+            const nextLoggerKey = Buffer.from(nextKey);
+            logger.setEncryptionKey(nextLoggerKey);
+            clearLoggerKey(session);
+            session._loggerKey = nextLoggerKey;
+            loggerRotated = true;
+          },
+          prepare: (nextKey) => logger.prepareKeyRotation(nextKey),
+        });
+      }
       const result = await rotate.call(
         session.vaultManager,
         currentPassword,
-        newPassword
+        newPassword,
+        participants
       );
       const copyKey = requireMethod(session.vaultManager, "copySystemKey");
       const key: Buffer = copyKey.call(session.vaultManager);
       try {
-        const nextLoggerKey = Buffer.from(key);
-        if (session.logger) {
-          const logger = session.logger as {
-            installKey?: (k: Buffer) => Promise<void>;
-            rotateEncryptionKey?: (k: Buffer) => Promise<void> | void;
-            setEncryptionKey?: (k: Buffer) => Promise<void>;
-          };
-          // Rotation re-encrypts existing logs, so it must run while the old key is intact.
-          const install =
-            logger.rotateEncryptionKey ||
-            logger.setEncryptionKey ||
-            logger.installKey;
-          if (typeof install === "function") {
-            try {
-              await install.call(session.logger, nextLoggerKey);
-            } catch (error) {
-              nextLoggerKey.fill(0);
-              throw error;
-            }
-          }
+        if (!loggerRotated) {
+          await installRotatedLoggerKey(session, key);
         }
-        clearLoggerKey(session);
-        session._loggerKey = nextLoggerKey;
         const coordinator = session.securityCoordinator as {
           afterKeyRotation?: (k: Buffer) => Promise<void>;
         } | null;

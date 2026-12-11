@@ -220,3 +220,61 @@ export const validateEnvironmentSecrets = (
     }
   }
 };
+
+/** Writes a new private file and flushes it to stable storage before it is renamed into place. */
+export const writeFileDurably = async (
+  filePath: string,
+  data: string | Uint8Array
+): Promise<void> => {
+  const handle = await fs.promises.open(filePath, "wx", 0o600);
+  try {
+    await handle.writeFile(data);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+};
+
+/** Flushes a rename into the directory entry; platforms that cannot open directories skip it. */
+export const syncDirectoryBestEffort = async (
+  directory: string
+): Promise<void> => {
+  try {
+    const handle = await fs.promises.open(directory, "r");
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    // Windows cannot fsync directories; the file contents are already flushed.
+  }
+};
+
+/** Synchronous variant of writeFileDurably for commit sections that must not yield. */
+export const writeFileDurablySync = (
+  filePath: string,
+  data: string | Uint8Array
+): void => {
+  const fd = fs.openSync(filePath, "wx", 0o600);
+  try {
+    fs.writeFileSync(fd, data);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+
+/** Synchronous variant of syncDirectoryBestEffort. */
+export const syncDirectoryBestEffortSync = (directory: string): void => {
+  try {
+    const fd = fs.openSync(directory, "r");
+    try {
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // Windows cannot fsync directories; the file contents are already flushed.
+  }
+};
