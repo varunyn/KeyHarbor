@@ -145,7 +145,8 @@ export const ApprovalScreen = () => {
   const responded = useRef(false);
   const timer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
-  const approveRef = useRef<HTMLButtonElement>(null);
+  // Focus the dialog rather than Approve so a stray Enter or Space cannot grant access.
+  const dialogRef = useRef<HTMLElement>(null);
   const valueRef = useRef("");
   const [hasValue, setHasValue] = useState(false);
   const requestRef = useRef<ApprovalRequest | null>(latestApproval);
@@ -164,7 +165,7 @@ export const ApprovalScreen = () => {
         timeLeft: approvalTimeoutSeconds(request),
       });
       if (request.action !== "createSecret") {
-        approveRef.current?.focus();
+        dialogRef.current?.focus();
       }
     };
     approvalListeners.add(receive);
@@ -240,7 +241,7 @@ export const ApprovalScreen = () => {
     document.addEventListener("keydown", key);
     const focus = () => {
       if (requestRef.current?.action !== "createSecret") {
-        approveRef.current?.focus();
+        dialogRef.current?.focus();
       }
     };
     window.addEventListener("focus", focus);
@@ -282,8 +283,10 @@ export const ApprovalScreen = () => {
   return (
     <main className="flex h-dvh flex-col items-center justify-center p-[20px]">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         aria-labelledby="title"
-        className="border-border bg-card text-foreground flex max-h-full w-full max-w-[520px] flex-col rounded-[8px] border border-solid p-[20px]"
+        className="border-border bg-card text-foreground flex max-h-full w-full max-w-[520px] flex-col rounded-[8px] border border-solid p-[20px] focus-visible:outline-none"
       >
         <div className="flex shrink-0 gap-[8px]">
           <Lock className="mb-[20px] size-[28px] shrink-0" aria-hidden="true" />
@@ -340,7 +343,6 @@ export const ApprovalScreen = () => {
             type="button"
             className="h-[40px] flex-1 text-[14px]"
             id="approve-btn"
-            ref={approveRef}
             disabled={
               !request || state.responded || (isSecretCreation && !hasValue)
             }
