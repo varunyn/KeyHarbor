@@ -845,6 +845,7 @@
       "failedToRemove": "Failed to remove vault",
       "passwordMismatch": "Passwords do not match",
       "passwordTooShort": "Use a master password of at least {{count}} characters",
+      "nameReserved": "\"System\" is reserved. Choose another vault name.",
       "nameRequired": "Please enter a vault name",
       "pathRequired": "Please select a location",
       "passwordRequired": "Please enter the vault password",

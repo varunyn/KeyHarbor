@@ -29,13 +29,7 @@ import { cn } from "./ui/utils";
 import { UpdateSettingsRow } from "./update-settings-row";
 import { useTouchId } from "./use-touch-id";
 import { useVaultSession } from "./use-vault-session";
-
-const resultError = (
-  result: {
-    error?: string;
-  },
-  fallback: string
-) => result.error || fallback;
+import { vaultErrorMessage } from "./vault-error-message";
 
 export const SettingsScreen = () => {
   const { t } = useRendererTranslation();
@@ -249,7 +243,7 @@ export const SettingsScreen = () => {
             clearDrafts();
           } else {
             notificationManager.error(
-              resultError(
+              vaultErrorMessage(
                 result,
                 t("settings.changePasswordModal.invalidCurrent")
               )
@@ -885,7 +879,10 @@ export const SetupScreen = () => {
       setPassword("");
       setConfirm("");
       if (!result.success) {
-        announce(result.error || t("setup.errors.requirementNotMet"), "error");
+        announce(
+          vaultErrorMessage(result, t("setup.errors.requirementNotMet")),
+          "error"
+        );
         setBusy(false);
         submitting.current = false;
         return;

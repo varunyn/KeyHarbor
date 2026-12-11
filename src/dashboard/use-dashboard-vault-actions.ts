@@ -3,6 +3,7 @@ import type { VaultListEntry } from "../project/bridge";
 import { runWithCleanup as finalizeOperation } from "../renderer/async-operation";
 import { notificationManager } from "../renderer/notifications";
 import type { useConfirmation } from "../renderer/ui/confirmation";
+import { vaultErrorMessage } from "../renderer/vault-error-message";
 import { isBridgeSuccess } from "./dashboard-data";
 import { t } from "./dashboard-display";
 import type { useDashboardActions } from "./use-dashboard-actions";
@@ -219,7 +220,10 @@ export const useDashboardVaultActions = (
         if (!isBridgeSuccess(result)) {
           setForm((current) => ({
             ...current,
-            error: result.error || t("vault.notifications.failedToCreate"),
+            error: vaultErrorMessage(
+              result,
+              t("vault.notifications.failedToCreate")
+            ),
           }));
           return;
         }
@@ -271,7 +275,10 @@ export const useDashboardVaultActions = (
         if (!isBridgeSuccess(result)) {
           setForm((current) => ({
             ...current,
-            error: result.error || t("vault.notifications.failedToImport"),
+            error: vaultErrorMessage(
+              result,
+              t("vault.notifications.failedToImport")
+            ),
           }));
           return;
         }
@@ -307,7 +314,10 @@ export const useDashboardVaultActions = (
         if (!isBridgeSuccess(result)) {
           setForm((current) => ({
             ...current,
-            error: result.error || t("vault.notifications.failedToRename"),
+            error: vaultErrorMessage(
+              result,
+              t("vault.notifications.failedToRename")
+            ),
           }));
           return;
         }
