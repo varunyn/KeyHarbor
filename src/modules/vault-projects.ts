@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 
-import { deleteRecordKey, isObjectRecord } from "./vault-helpers";
+import {
+  deleteRecordKey,
+  getOwn,
+  isObjectRecord,
+  setOwn,
+} from "./vault-helpers";
 import type { ProjectSummary, VaultData } from "./vault-types";
 
 export interface VaultProjectsHost {
@@ -35,7 +40,7 @@ export const getProjects = (vault: VaultProjectsHost): ProjectSummary[] => {
 export const createProject = (vault: VaultProjectsHost, name: string): void => {
   vault._ensureUnlocked();
 
-  if (vault.data.projects[name]) {
+  if (getOwn(vault.data.projects, name)) {
     throw new Error(`Project '${name}' already exists`);
   }
 
@@ -43,7 +48,7 @@ export const createProject = (vault: VaultProjectsHost, name: string): void => {
   const environmentId = crypto.randomBytes(16).toString("hex");
   // Preserve field order in existing serialized, fingerprinted, or encrypted records.
   // eslint-disable-next-line sort-keys
-  vault.data.projects[name] = {
+  setOwn(vault.data.projects, name, {
     name,
     createdAt: now,
     updatedAt: now,
@@ -59,7 +64,7 @@ export const createProject = (vault: VaultProjectsHost, name: string): void => {
         secrets: Object.create(null),
       },
     },
-  };
+  });
   vault._projectIncarnations.set(name, crypto.randomBytes(16).toString("hex"));
   vault._setEnvironmentIncarnation(name, environmentId);
 
@@ -70,7 +75,7 @@ export const createProject = (vault: VaultProjectsHost, name: string): void => {
 export const deleteProject = (vault: VaultProjectsHost, name: string): void => {
   vault._ensureUnlocked();
 
-  if (!vault.data.projects[name]) {
+  if (!getOwn(vault.data.projects, name)) {
     throw new Error(`Project '${name}' does not exist`);
   }
 

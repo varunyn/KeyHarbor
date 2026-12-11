@@ -2,17 +2,11 @@
   "common": {
     "appName": "KeyHarbor",
     "cancel": "Cancel",
-    "confirm": "Confirm",
-    "save": "Save",
-    "delete": "Delete",
-    "edit": "Edit",
-    "add": "Add",
     "close": "Close",
-    "back": "Back",
-    "search": "Search",
     "loading": "Loading...",
-    "error": "Error",
-    "success": "Success"
+    "retry": "Retry",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
   },
   "lock": {
     "title": "KeyHarbor",
@@ -51,7 +45,6 @@
     "subtitle": "Manage encrypted environment secrets across your local projects.",
     "crumbsVault": "Vault",
     "addProject": "New Project",
-    "logs": "Logs",
     "lock": "Lock Vault",
     "settings": "Settings",
     "installCli": "Install CLI",
@@ -81,27 +74,15 @@
       "placeholder": "Enter project name",
       "add": "Add Project"
     },
-    "section": {
-      "title": "Your projects",
-      "count": "{{count}} projects",
-      "countOne": "1 project"
-    },
     "viewToggle": {
       "grid": "Grid view",
-      "list": "List view",
-      "label": "Project view"
+      "list": "List view"
     },
     "sort": {
       "label": "Sort",
       "recent": "Recently updated",
       "name": "Name A\u2013Z",
       "secrets": "Most secrets"
-    },
-    "overview": {
-      "healthOk": "No expiration alerts",
-      "healthOkSub": "No expiring or expired secrets",
-      "healthAttention": "{{count}} need attention",
-      "healthAttentionOne": "1 needs attention"
     },
     "card": {
       "activeToday": "Active today",
@@ -115,9 +96,8 @@
     },
     "emptyState": {
       "title": "No projects found",
-      "descriptionEmpty": "Create your first project to start managing your secrets securely.",
-      "descriptionSearch": "No projects match your search criteria.",
       "noResultsBody": "Try another name or clear your search.",
+      "loadErrorBody": "KeyHarbor couldn't read the Projects in this Vault. Try again.",
       "clearSearch": "Clear search",
       "emptyTitle": "Create your first project",
       "emptyBody": "Organize environment secrets by application or service."
@@ -165,10 +145,6 @@
       "label": "Filter projects",
       "all": "All Projects ({{count}})",
       "starred": "Starred ({{count}})"
-    },
-    "addTile": {
-      "title": "Create a new project",
-      "description": "Keep another application\u2019s environment secrets together in this vault."
     }
   },
   "project": {
@@ -236,14 +212,10 @@
       "delete": "Delete Environment",
       "lastEnvironment": "A Project must keep at least one Environment.",
       "emptyState": "{{project}} has no secrets in {{environment}} yet. Add a secret or import one for this Environment.",
-      "created": "Environment {{name}} created empty",
-      "renamed": "Environment renamed to {{name}}",
-      "deleted": "Environment {{name}} deleted",
       "saveFailed": "Environment could not be saved",
       "deleteFailed": "Environment could not be deleted",
       "context": "Project {{project}} \u00b7 Environment {{environment}}"
     },
-    "addSecret": "Add Secret",
     "newSecret": "New secret",
     "importEnv": "Import",
     "exportEnv": "Export",
@@ -260,9 +232,6 @@
       "searchProjects": "Find a project…",
       "noProjectsFound": "No matching projects",
       "allProjects": "All projects",
-      "navSecrets": "Secrets",
-      "navActivity": "Activity",
-      "navSettings": "Settings",
       "viewsLabel": "Views",
       "viewAll": "All secrets",
       "viewAttention": "Needs attention",
@@ -272,7 +241,6 @@
     },
     "header": {
       "localVault": "Local encrypted vault",
-      "breadcrumbSecrets": "Secrets",
       "title": "Secrets",
       "description": "Credentials and configuration for this Project.",
       "vaultSubtitle": "{{vault}} vault"
@@ -351,7 +319,6 @@
     },
     "table": {
       "name": "Name",
-      "type": "Type",
       "value": "Value",
       "status": "Status",
       "updated": "Updated",
@@ -379,15 +346,6 @@
       "statusAttention": "Needs attention",
       "clear": "Clear filters"
     },
-    "addSecretModal": {
-      "title": "Add New Secret",
-      "keyLabel": "Key",
-      "keyPlaceholder": "Enter secret key",
-      "valueLabel": "Value",
-      "valuePlaceholder": "Enter secret value",
-      "expiresLabel": "Expiration Date (Optional)",
-      "add": "Add Secret"
-    },
     "secretForm": {
       "titleNew": "New secret",
       "titleEdit": "Edit secret",
@@ -401,35 +359,16 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "production, database (comma-separated)",
       "expiresLabel": "Expiration date (optional)",
-      "noExpiry": "No expiration",
-      "create": "Create secret",
       "save": "Save changes",
       "nameRequired": "Enter a name for the secret.",
       "nameInvalid": "Use letters, numbers, dots, dashes and underscores only \u2014 no spaces or = signs.",
       "valueRequired": "Enter a value or generate a secure one.",
       "nameDuplicate": "A secret with this name already exists."
     },
-    "editSecretModal": {
-      "title": "Edit Secret",
-      "keyLabel": "Key",
-      "valueLabel": "Value",
-      "expiresLabel": "Expiration Date (Optional)",
-      "save": "Save Changes"
-    },
-    "expiration": {
-      "expiresOn": "Expires on {{date}}",
-      "expiredOn": "Expired on {{date}}",
-      "expiresInDays": "Expires in {{count}} day ({{date}})",
-      "expiresInDaysPlural": "Expires in {{count}} days ({{date}})",
-      "expiresInHours": "Expires in {{count}} hours ({{date}})"
-    },
     "deleteSecret": "Delete Secret",
     "copyValue": "Copy value",
-    "copied": "Copied!",
     "copiedToast": "\"{{key}}\" copied",
     "copiedDetail": "Clipboard clears in 30 seconds",
-    "showAllSecrets": "Show all",
-    "hideAllSecrets": "Hide all",
     "viewHistory": "View History",
     "inspector": {
       "maskedValue": "Masked value",
@@ -452,7 +391,6 @@
       "noTags": "No tags yet",
       "usage": "Usage",
       "noUsage": "No recorded access yet",
-      "usageApproved": "Access approved ({{action}})",
       "audit": "Audit activity",
       "valueUpdated": "Value updated",
       "secretCreated": "Secret created",
@@ -506,14 +444,6 @@
       "cancelRequest": "Cancel",
       "closeDuringCommit": "Close",
       "reviewListLabel": "Secrets to review",
-      "columnKey": "Key",
-      "columnValue": "Incoming value",
-      "columnStatus": "Status",
-      "status": {
-        "new": "New",
-        "changed": "Existing value",
-        "identical": "Identical"
-      },
       "duplicateOccurrences": "{{count}} occurrences \u2014 choose one",
       "occurrenceLabel": "Choose occurrence on line {{line}}",
       "lineNumber": "Line {{line}}",
@@ -528,7 +458,6 @@
       "excludeKey": "Exclude all occurrences of {{key}}",
       "skipKey": "Skip this key",
       "reveal": "Reveal",
-      "hide": "Hide",
       "hideCountdown": "Hide \u00b7 {{seconds}}s",
       "revealOccurrence": "Reveal incoming value for {{key}}, line {{line}}",
       "hideOccurrence": "Hide incoming value for {{key}}",
@@ -577,16 +506,11 @@
       "failedToRestore": "Failed to restore version"
     },
     "emptyState": {
-      "title": "No secrets found",
-      "descriptionEmpty": "Add your first secret to this project.",
-      "descriptionSearch": "No secrets match your search criteria."
+      "title": "No secrets found"
     },
     "loadingSecrets": "Loading secrets\u2026",
     "loadError": "Couldn't load secrets.",
     "a11y": {
-      "indexLabel": "Project navigation",
-      "primaryNav": "Primary",
-      "toggleNav": "Toggle navigation",
       "viewsLabel": "Views",
       "searchLabel": "Search secrets",
       "inspectorLabel": "Secret inspector",
@@ -595,23 +519,17 @@
     },
     "retry": "Retry",
     "footerHint": "Tip: press / to search, \u2191 \u2193 to move between secrets.",
-    "deleteConfirm": "Are you sure you want to delete secret \"{{key}}\"?",
     "notifications": {
       "secretAdded": "Secret \"{{key}}\" added successfully",
       "secretSaved": "Secret \"{{key}}\" saved successfully",
       "secretDeleted": "Secret \"{{key}}\" deleted successfully",
-      "imported": "Imported {{count}} secrets",
-      "exported": "Secrets exported to {{path}}",
       "failedToLoad": "Failed to load secrets",
-      "failedToAdd": "Failed to add secret",
       "failedToSave": "Failed to save secret",
       "failedToDelete": "Failed to delete secret",
-      "failedToImport": "Failed to import .env file",
       "failedToExport": "Failed to export secrets",
+      "failedToCopy": "Failed to copy value",
       "failedToRotate": "Failed to rotate secret",
       "failedToDuplicate": "Failed to duplicate secret",
-      "enterKey": "Please enter a secret key",
-      "keyExists": "A secret with this key already exists",
       "noProject": "No project specified"
     }
   },
@@ -681,7 +599,6 @@
     "environment": "Environment:",
     "keys": "Keys:",
     "action": "Action:",
-    "actionText": "Read access requested",
     "actionTextRead": "Read access requested",
     "actionTextWrite": "Write access requested",
     "approve": "Approve",
@@ -696,8 +613,7 @@
     "install": {
       "success": "CLI installed successfully.",
       "successAt": "CLI installed successfully at {{path}}.",
-      "successPathSetupFailed": "CLI installed successfully, but terminal setup failed. Please add ~/.local/bin to your PATH manually.",
-      "successAtPathSetupFailed": "CLI installed successfully at {{path}}, but terminal setup failed. Please add ~/.local/bin to your PATH manually."
+      "successPathSetupFailed": "CLI installed successfully, but terminal setup failed. Please add ~/.local/bin to your PATH manually."
     },
     "uninstall": {
       "success": "CLI uninstalled successfully.",
@@ -729,9 +645,6 @@
   },
   "menu": {
     "preferences": "Preferences..."
-  },
-  "dock": {
-    "newWindow": "New Window"
   },
   "settings": {
     "description": "Manage your workspace, app behavior, and Vault.",
@@ -790,7 +703,6 @@
     "vaultDiskSyncIntervalDesc": "How often to check the vault file on disk for external changes while unlocked",
     "vaultDiskSync5s": "Every 5 seconds",
     "vaultDiskSync1m": "Every 1 minute",
-    "vaultSection": "Vault",
     "touchIdUnlock": "Touch ID Unlock",
     "touchIdUnlockDesc": "Unlock this Mac with Touch ID while keeping your master password as a fallback",
     "changePassword": "Change password",
@@ -813,7 +725,8 @@
       "warning": "All projects and secrets will be permanently deleted. This cannot be undone.",
       "confirmPlaceholder": "Type DELETE to confirm",
       "submit": "Delete vault",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "failed": "Failed to delete vault"
     },
     "notifications": {
       "saved": "Settings saved",
@@ -834,9 +747,6 @@
       "newVault": "New Vault",
       "importVault": "Import Vault"
     },
-    "status": {
-      "offline": "Offline"
-    },
     "create": {
       "title": "Create New Vault",
       "nameLabel": "Vault Name",
@@ -848,8 +758,7 @@
       "passwordPlaceholder": "Enter a strong password",
       "confirmLabel": "Confirm Password",
       "confirmPlaceholder": "Re-enter your password",
-      "submit": "Create Vault",
-      "creating": "Creating..."
+      "submit": "Create Vault"
     },
     "import": {
       "title": "Import Existing Vault",
@@ -861,8 +770,7 @@
       "passwordLabel": "Vault Password",
       "passwordPlaceholder": "Enter this vault's password",
       "passwordDesc": "The password used when this vault was created. On this computer, you only need to enter it once \u2014 after that, it unlocks automatically.",
-      "submit": "Import Vault",
-      "importing": "Importing..."
+      "submit": "Import Vault"
     },
     "context": {
       "rename": "Rename",
@@ -878,7 +786,7 @@
       "confirm": "Remove \"{{name}}\" from the list? The vault files will not be deleted."
     },
     "reconciliation": {
-      "failed": "Could not reconcile the vault: {{error}}"
+      "failed": "Could not reconcile the vault."
     },
     "merge": {
       "title": "Resolve vault conflict",
@@ -903,6 +811,20 @@
         "disk_unreadable": "The vault file could not be read safely. Choose whether to keep this session or inspect the file later.",
         "invalid_vault": "The vault file is not valid. Choose whether to keep this session or inspect the file later."
       },
+      "conflictReason": {
+        "default_environment_deleted": "Default Environment deleted",
+        "default_environment_divergent": "Default Environment changed in both versions",
+        "environment_deleted_favorite_changed": "Environment deleted while its favorite changed",
+        "environment_name_collision": "Environment name used twice",
+        "environment_rename_divergent": "Environment renamed differently",
+        "favorites_divergent": "Favorites changed in both versions",
+        "last_environment_deleted": "Last Environment deleted",
+        "local_deleted_environment_remote_changed": "Environment deleted here, changed on disk",
+        "local_deleted_project_remote_changed": "Project deleted here, changed on disk",
+        "remote_deleted_environment_local_changed": "Environment deleted on disk, changed here",
+        "remote_deleted_project_local_changed": "Project deleted on disk, changed here",
+        "other": "Conflicting change"
+      },
       "useDisk": "Discard this session and use disk",
       "keepSession": "Keep this session and save",
       "confirmUseDisk": "Discard this session's unsaved changes and use the inspected disk version?",
@@ -922,6 +844,10 @@
       "failedToRename": "Failed to rename vault",
       "failedToRemove": "Failed to remove vault",
       "passwordMismatch": "Passwords do not match",
+      "passwordTooShort": "Use a master password of at least {{count}} characters",
+      "nameReserved": "\"System\" is reserved. Choose another vault name.",
+      "passwordChangeInProgress": "An earlier password change is still being finished. Lock and unlock the vault, then try again.",
+      "passwordChangeRecoveryFailed": "An interrupted password change could not be completed safely, so the vault was not opened. Your previous files were kept.",
       "nameRequired": "Please enter a vault name",
       "pathRequired": "Please select a location",
       "passwordRequired": "Please enter the vault password",

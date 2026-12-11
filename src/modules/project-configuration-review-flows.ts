@@ -1,5 +1,9 @@
 import type { BoundaryValue, CodedError } from "./env-text-import-types";
-import { isRecordValue, isStringValue } from "./env-text-import-validation";
+import {
+  isStringValue,
+  validInput,
+  validTarget,
+} from "./env-text-import-validation";
 import {
   evaluate,
   evaluateSnapshot,
@@ -23,17 +27,13 @@ import type {
   ConfigCoordinatorState,
   ConfigHandleInput,
   ConfigTargetInput,
-  ConfigTargetSelector,
   ConfigurationBinding,
-  ValidTemplateInput,
 } from "./project-configuration-types";
-import {
-  validConfigTarget,
-  validTemplateInput,
-} from "./project-configuration-validation";
 import type {
   ReviewBaseline,
   ReviewBaselineSnapshot,
+  ReviewInput,
+  ReviewTargetSelector,
   ReviewVault,
 } from "./review-contracts";
 
@@ -46,7 +46,7 @@ export class ConfigReviewFlows {
 
   async get(target: ConfigTargetInput) {
     const state = this._state;
-    if (!validConfigTarget(target)) {
+    if (!validTarget(target)) {
       return failure(
         "CONFIGURATION_INVALID_TARGET",
         "Choose a valid Project and Environment."
@@ -104,35 +104,32 @@ export class ConfigReviewFlows {
         state.bindings.delete(targetBinding);
       }
     };
-    if (!validConfigTarget(target)) {
+    if (!validTarget(target)) {
       abandonBinding();
       return failure(
         "CONFIGURATION_INVALID_TARGET",
         "Choose a valid Project and Environment."
       );
     }
-    if (!isRecordValue(input) || !validTemplateInput(input)) {
+    if (!validInput(input)) {
       abandonBinding();
       return failure(
         "CONFIGURATION_INVALID_INPUT",
         "Choose text or a file to review."
       );
     }
-    const candidate: ValidTemplateInput = input;
-    const selector: ConfigTargetSelector = target;
+    const candidate: ReviewInput = input;
+    const selector: ReviewTargetSelector = target;
 
     let template;
     try {
       template = await readTemplate(candidate);
     } catch (error) {
       abandonBinding();
-      // SAFETY: template failures carry a machine-readable code; type errors map to invalid UTF-8.
+      // SAFETY: template failures carry a machine-readable code; unknown throws map to a read failure.
       const { code } = error as CodedError;
       return failure(
-        code ||
-          (error instanceof TypeError
-            ? "CONFIGURATION_INVALID_UTF8"
-            : "CONFIGURATION_FILE_READ_FAILED"),
+        code || "CONFIGURATION_FILE_READ_FAILED",
         safeMessage({ code })
       );
     }
@@ -195,7 +192,7 @@ export class ConfigReviewFlows {
 
   _buildPreview(
     activeVault: ReviewVault | null,
-    target: ConfigTargetSelector,
+    target: ReviewTargetSelector,
     targetBinding: BoundaryValue | undefined,
     generation: number,
     requiredKeys: string[],
@@ -225,12 +222,7 @@ export class ConfigReviewFlows {
       if (
         !currentTarget ||
         !sameTarget(binding.target, currentTarget) ||
-        !sameBindingTarget(
-          state.session,
-          activeVault,
-          target,
-          binding.baselineIdentity
-        )
+        !sameBindingTarget(activeVault, target, binding.baselineIdentity)
       ) {
         throw safeError("CONFIGURATION_STALE");
       }
@@ -245,9 +237,6 @@ export class ConfigReviewFlows {
       target,
       baseline
     );
-    if (binding && !sameTarget(binding.target, targetIdentity)) {
-      throw safeError("CONFIGURATION_STALE");
-    }
     if (generation !== state.generation) {
       throw safeError("CONFIGURATION_PREVIEW_INVALID");
     }
@@ -268,12 +257,8 @@ export class ConfigReviewFlows {
       snapshot.secrets as Record<string, BoundaryValue>,
       state.now()
     );
-    const entries = requiredKeys.map((key) => ({
-      key,
-      status:
-        evaluated.entries.find((entry) => entry.key === key)?.status ||
-        "Missing",
-    }));
+    // evaluateSnapshot reports exactly one status for every required key, in order.
+    const { entries } = evaluated;
     const handle = randomHandle();
     remember(state.handles, handle, {
       baselineIdentity: baselineIdentity(baseline.configurationBaseline),
@@ -306,13 +291,13 @@ export class ConfigReviewFlows {
 
   async previewClear(target: ConfigTargetInput) {
     const state = this._state;
-    if (!validConfigTarget(target)) {
+    if (!validTarget(target)) {
       return failure(
         "CONFIGURATION_INVALID_TARGET",
         "Choose a valid Project and Environment."
       );
     }
-    const selector: ConfigTargetSelector = target;
+    const selector: ReviewTargetSelector = target;
     const { generation } = state;
     try {
       const result = await state.session.withActiveSession(

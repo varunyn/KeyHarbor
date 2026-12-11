@@ -18,25 +18,9 @@ export const useTouchId = (options: UseTouchIdOptions = {}) => {
   const aliveRef = useRef(true);
   const busyRef = useRef(false);
 
-  const refreshStatus = useCallback(async (): Promise<TouchIdStatus> => {
-    try {
-      const status = await window.keyharbor.touchId.getStatus();
-      if (aliveRef.current) {
-        setTouchStatus(status);
-      }
-      return status;
-    } catch {
-      const fallback: TouchIdStatus = { available: false, enabled: false };
-      if (aliveRef.current) {
-        setTouchStatus(fallback);
-      }
-      return fallback;
-    }
-  }, []);
-
   const setEnabled = useCallback(async (enabled: boolean) => {
     if (busyRef.current) {
-      return { error: "Operation in progress", success: false };
+      return { success: false } satisfies TouchIdOperationResult;
     }
     busyRef.current = true;
     setBusy(true);
@@ -52,10 +36,11 @@ export const useTouchId = (options: UseTouchIdOptions = {}) => {
         }
       }
     } catch (error) {
-      result = {
-        error: error instanceof Error ? error.message : "Touch ID failed",
-        success: false,
-      };
+      // Non-Error causes carry no message; callers show their own localized fallback.
+      result =
+        error instanceof Error
+          ? { error: error.message, success: false }
+          : { success: false };
     }
     busyRef.current = false;
     if (aliveRef.current) {
@@ -66,7 +51,7 @@ export const useTouchId = (options: UseTouchIdOptions = {}) => {
 
   const unlock = useCallback(async () => {
     if (busyRef.current) {
-      return { error: "Operation in progress", success: false };
+      return { success: false } satisfies TouchIdOperationResult;
     }
     busyRef.current = true;
     setBusy(true);
@@ -78,10 +63,11 @@ export const useTouchId = (options: UseTouchIdOptions = {}) => {
         setTouchStatus(status);
       }
     } catch (error) {
-      result = {
-        error: error instanceof Error ? error.message : "Touch ID failed",
-        success: false,
-      };
+      // Non-Error causes carry no message; callers show their own localized fallback.
+      result =
+        error instanceof Error
+          ? { error: error.message, success: false }
+          : { success: false };
     }
     busyRef.current = false;
     if (aliveRef.current) {
@@ -120,7 +106,6 @@ export const useTouchId = (options: UseTouchIdOptions = {}) => {
 
   return {
     busy,
-    refreshStatus,
     setEnabled,
     setTouchStatus,
     touchStatus,

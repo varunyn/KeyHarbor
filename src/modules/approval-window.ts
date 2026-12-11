@@ -5,18 +5,15 @@ import { BrowserWindow, ipcMain, nativeTheme } from "electron";
 
 import type { ApprovalRequest as RendererApprovalRequest } from "../project/bridge";
 import type { AgentProxyApprovalRequest } from "./agent-proxy-contracts";
-import { AGENT_APPROVAL_TIMEOUT_MS } from "./agent-proxy-timeouts";
 import { notifyApproval } from "./approval-notification";
+import { APPROVAL_TIMEOUT_MS } from "./approval-timeouts";
 import type {
   HttpApprovalDecision,
   HttpApprovalRequest,
 } from "./http-server-contracts";
 import type I18n = require("./i18n");
 import type Logger = require("./logger");
-import {
-  isSecretCreationValue,
-  SECRET_CREATION_TIMEOUT_MS,
-} from "./secret-creation";
+import { isSecretCreationValue } from "./secret-creation";
 
 export type ApprovalRequest = Partial<Omit<HttpApprovalRequest, "action">> &
   Partial<Omit<AgentProxyApprovalRequest, keyof HttpApprovalRequest>> & {
@@ -64,13 +61,14 @@ export const showDesktopApproval = (
   return new Promise<HttpApprovalDecision>((resolve) => {
     let approvalWindow: InstanceType<typeof BrowserWindow> | null = null;
     let isResolved = false;
-    let approvalDeadline: ReturnType<typeof setTimeout> | null = null;
     let channelName = "";
     let responseHandler:
       | ((event: Electron.IpcMainEvent, ...reply: unknown[]) => void)
       | null = null;
     let abortHandler: (() => void) | null = null;
     let dismissNotification: (() => void) | undefined;
+
+    let approvalDeadline: ReturnType<typeof setTimeout> | null = null;
 
     const targetLog = {
       action: logAction,
@@ -114,21 +112,19 @@ export const showDesktopApproval = (
       resolve(result);
     };
 
+    // A closed session or a disconnected client cancels the prompt.
     abortHandler = () =>
-      doResolve({ approved: false, reason: "Session closing" });
+      doResolve({ approved: false, reason: "Request cancelled" });
     if (signal?.aborted) {
       abortHandler();
       return;
     }
     signal?.addEventListener("abort", abortHandler, { once: true });
-    if (isAgentRequest || isSecretCreation) {
-      approvalDeadline = setTimeout(
-        () => doResolve({ approved: false, reason: "Approval expired" }),
-        isSecretCreation
-          ? SECRET_CREATION_TIMEOUT_MS
-          : AGENT_APPROVAL_TIMEOUT_MS
-      );
-    }
+    // Every approval auto-denies at one deadline; clients wait slightly longer.
+    approvalDeadline = setTimeout(
+      () => doResolve({ approved: false, reason: "Approval expired" }),
+      APPROVAL_TIMEOUT_MS
+    );
 
     try {
       approvalWindow = new BrowserWindow({

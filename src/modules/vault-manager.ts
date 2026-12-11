@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { fingerprintFile } from "./vault-helpers.js";
+import type { KeyRotationParticipant } from "./vault-key-rotation.js";
 import {
   finishUnlock,
   ensureSystemVaultInstance,
   sealAllVaults,
 } from "./vault-manager-activation.js";
 import {
-  currentConfigHash,
+  createConfigKeyRotation,
   defaultVaultsConfig,
   markConfigDirty,
   saveConfig,
@@ -21,7 +23,6 @@ import {
 } from "./vault-manager-helpers.js";
 import {
   collectPendingRecovery,
-  createRecoverySnapshots,
   destroySession,
   getRecoveryRecord,
   openSystemFromRecovery,
@@ -34,7 +35,6 @@ import {
   getActiveVault,
   getActiveVaultId,
   getVaultByName,
-  getVaultInstance,
   getVaultList,
   getVaultStatus,
   importVault,
@@ -59,7 +59,6 @@ import type {
   VaultSyncResult,
 } from "./vault-manager-types.js";
 import type { WriteCapsuleRequest } from "./vault-recovery-store-types.js";
-import type { RecoverySnapshot } from "./vault-types.js";
 import type Vault = require("./vault");
 
 class VaultManager {
@@ -250,10 +249,6 @@ class VaultManager {
     return await getVaultByName(this, name);
   }
 
-  getVaultInstance(vaultId: string): Vault | null {
-    return getVaultInstance(this, vaultId);
-  }
-
   saveConfig(): ConfigSaveResult {
     return saveConfig(this);
   }
@@ -266,7 +261,7 @@ class VaultManager {
     try {
       config =
         this.configCurrentRevision === this.configPersistedRevision &&
-        currentConfigHash(this.configPath) === this._configDiskHash
+        fingerprintFile(this.configPath) === this._configDiskHash
           ? { revision: this.configPersistedRevision, status: "clean" }
           : saveConfig(this);
     } catch (error) {
@@ -291,18 +286,6 @@ class VaultManager {
       }
     }
     return { config, vaults };
-  }
-
-  // Keep the async API: synchronous validation failures must remain rejected promises.
-  // eslint-disable-next-line require-await
-  async prepareForClose(
-    options = {}
-  ): Promise<Awaited<ReturnType<VaultManager["prepareClose"]>>> {
-    return this.prepareClose(options);
-  }
-
-  createRecoverySnapshots(): RecoverySnapshot[] {
-    return createRecoverySnapshots(this);
   }
 
   sealAllVaults(): void {
@@ -356,7 +339,8 @@ class VaultManager {
 
   async changeSystemPassword(
     currentPassword: string,
-    newPassword: string
+    newPassword: string,
+    participants: readonly KeyRotationParticipant[] = []
   ): Promise<{ rotated: boolean }> {
     if (!this.systemVault || this.systemVault.isLocked) {
       throw new Error("System Vault is locked");
@@ -378,8 +362,11 @@ class VaultManager {
         throw error;
       }
     }
-    await this.systemVault.changePassword(currentPassword, newPassword);
-    saveConfig(this);
+    // The configuration holds secondary Vault keys, so it commits with the Vault.
+    await this.systemVault.changePassword(currentPassword, newPassword, [
+      createConfigKeyRotation(this),
+      ...participants,
+    ]);
     return { rotated: true };
   }
 

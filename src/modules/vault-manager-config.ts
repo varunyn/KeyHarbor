@@ -3,7 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 
 import CryptoUtil = require("./crypto");
-import { hashBytes, publishImmutableBackup } from "./vault-manager-helpers.js";
+import {
+  fingerprintFile,
+  isObjectRecord,
+  isString,
+  sha256Hex,
+  syncDirectoryBestEffortSync,
+  writeFileDurablySync,
+} from "./vault-helpers.js";
+import type { KeyRotationParticipant } from "./vault-key-rotation.js";
+import { publishImmutableBackup } from "./vault-manager-helpers.js";
 import type {
   ConfigSaveResult,
   ManagerConfig,
@@ -15,28 +24,12 @@ const markConfigDirty = (manager: VaultManagerHost): void => {
   manager.configCurrentRevision += 1;
 };
 
-const currentConfigHash = (configPath: string): string => {
-  try {
-    return hashBytes(fs.readFileSync(configPath));
-  } catch (error) {
-    return error?.code === "ENOENT" ? "missing" : "unreadable";
-  }
-};
-
-const fingerprintPath = (filePath: string): string => {
-  try {
-    return hashBytes(fs.readFileSync(filePath));
-  } catch (error) {
-    return error?.code === "ENOENT" ? "missing" : "unreadable";
-  }
-};
-
 const assertLegacyConfigUnchanged = (
   manager: VaultManagerHost,
   config: ManagerConfig = manager.vaultsConfig
 ): void => {
   if (
-    fingerprintPath(manager.legacyConfigPath) !== config.legacySourceFingerprint
+    fingerprintFile(manager.legacyConfigPath) !== config.legacySourceFingerprint
   ) {
     const error = new Error(
       "Legacy Vault configuration changed after Environment migration; resolve legacy divergence before continuing"
@@ -45,11 +38,6 @@ const assertLegacyConfigUnchanged = (
     throw error;
   }
 };
-
-const isConfigRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
-const isString = (value: unknown): value is string => typeof value === "string";
 
 type LegacyManagerConfig = Omit<
   ManagerConfig,
@@ -66,7 +54,7 @@ function validateVaultsConfig(
 ): asserts config is ManagerConfig;
 function validateVaultsConfig(config: unknown, legacy = false): void {
   if (
-    !isConfigRecord(config) ||
+    !isObjectRecord(config) ||
     config.version !== 1 ||
     !Array.isArray(config.otherVaults)
   ) {
@@ -103,7 +91,7 @@ function validateVaultsConfig(config: unknown, legacy = false): void {
   const paths = new Set();
   const validateVaultEntry = (entry: unknown): void => {
     if (
-      !isConfigRecord(entry) ||
+      !isObjectRecord(entry) ||
       !isString(entry.id) ||
       !isString(entry.name) ||
       !isString(entry.path)
@@ -149,7 +137,7 @@ const defaultVaultsConfig = (manager: VaultManagerHost): ManagerConfig =>
     managerFormatVersion: 2,
     systemVaultInstanceId: manager.systemVault?.getVaultInstanceId?.() || null,
     otherVaults: [],
-    legacySourceFingerprint: fingerprintPath(manager.legacyConfigPath),
+    legacySourceFingerprint: fingerprintFile(manager.legacyConfigPath),
   });
 
 const normalizeRecoveredVaultsConfig = (
@@ -175,13 +163,18 @@ const normalizeRecoveredVaultsConfig = (
   const normalized = {
     ...config,
     managerFormatVersion: 2,
-    legacySourceFingerprint: legacyBytes ? hashBytes(legacyBytes) : "missing",
+    legacySourceFingerprint: legacyBytes ? sha256Hex(legacyBytes) : "missing",
   };
   validateVaultsConfig(normalized);
   return normalized;
 };
 
-const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
+// Checks every save precondition and encrypts the configuration without writing
+// it, using the system Vault key unless a replacement key is supplied.
+const encryptConfigForSave = (
+  manager: VaultManagerHost,
+  replacementKey?: Buffer
+): Buffer => {
   if (
     !manager.systemVault ||
     manager.systemVault.isLocked ||
@@ -204,7 +197,7 @@ const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
   validateVaultsConfig(manager.vaultsConfig);
   assertLegacyConfigUnchanged(manager);
   fs.mkdirSync(manager.keyharborDir, { recursive: true });
-  const currentConfigHashValue = currentConfigHash(manager.configPath);
+  const currentConfigHashValue = fingerprintFile(manager.configPath);
   if (
     (manager._configDiskHash !== null &&
       currentConfigHashValue !== manager._configDiskHash) ||
@@ -214,41 +207,38 @@ const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
     error.code = "VAULT_CONFIG_EXTERNAL_CHANGE";
     throw error;
   }
-  const encrypted = CryptoUtil.encryptJson(
+  return CryptoUtil.encryptJson(
     manager.vaultsConfig,
-    manager.systemVault.key
+    replacementKey ?? manager.systemVault.key
   );
+};
+
+const markConfigPersisted = (
+  manager: VaultManagerHost,
+  encrypted: Buffer
+): ConfigSaveResult => {
+  manager._configDiskHash = sha256Hex(encrypted);
+  manager.configPersistedRevision = manager.configCurrentRevision;
+  return {
+    revision: manager.configPersistedRevision,
+    status: "persisted",
+  };
+};
+
+const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
+  const encrypted = encryptConfigForSave(manager);
   const temporaryPath = `${manager.configPath}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`;
-  let fd;
   try {
-    fd = fs.openSync(temporaryPath, "wx", 0o600);
-    fs.writeFileSync(fd, encrypted);
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = undefined;
+    writeFileDurablySync(temporaryPath, encrypted);
     if (manager._configDiskHash === null) {
       fs.linkSync(temporaryPath, manager.configPath);
       fs.unlinkSync(temporaryPath);
     } else {
       fs.renameSync(temporaryPath, manager.configPath);
     }
-    try {
-      const directoryFd = fs.openSync(manager.keyharborDir, "r");
-      fs.fsyncSync(directoryFd);
-      fs.closeSync(directoryFd);
-    } catch {
-      // Best-effort cleanup or recovery probing must preserve the primary result.
-    }
-    manager._configDiskHash = hashBytes(encrypted);
-    manager.configPersistedRevision = manager.configCurrentRevision;
-    return {
-      revision: manager.configPersistedRevision,
-      status: "persisted",
-    };
+    syncDirectoryBestEffortSync(manager.keyharborDir);
+    return markConfigPersisted(manager, encrypted);
   } catch (error) {
-    if (fd !== undefined) {
-      fs.closeSync(fd);
-    }
     try {
       fs.unlinkSync(temporaryPath);
     } catch {
@@ -256,6 +246,25 @@ const saveConfig = (manager: VaultManagerHost): ConfigSaveResult => {
     }
     throw error;
   }
+};
+
+// Re-encrypts the configuration, which holds secondary Vault keys, with the
+// system Vault in one password-change transaction.
+const createConfigKeyRotation = (
+  manager: VaultManagerHost
+): KeyRotationParticipant => {
+  let encrypted: Buffer | null = null;
+  return {
+    commit: () => {
+      if (encrypted) {
+        markConfigPersisted(manager, encrypted);
+      }
+    },
+    prepare: (nextKey) => {
+      encrypted = encryptConfigForSave(manager, nextKey);
+      return [{ nextBytes: encrypted, target: manager.configPath }];
+    },
+  };
 };
 
 const loadVaultsConfig = (manager: VaultManagerHost, key: Buffer): void => {
@@ -274,7 +283,7 @@ const loadVaultsConfig = (manager: VaultManagerHost, key: Buffer): void => {
         manager.vaultsConfig = {
           ...parsed,
           managerFormatVersion: 2,
-          legacySourceFingerprint: hashBytes(legacyBytes),
+          legacySourceFingerprint: sha256Hex(legacyBytes),
         };
       } catch (error) {
         const configError = new Error(
@@ -299,7 +308,7 @@ const loadVaultsConfig = (manager: VaultManagerHost, key: Buffer): void => {
     validateVaultsConfig(parsed);
     assertLegacyConfigUnchanged(manager, parsed);
     manager.vaultsConfig = parsed;
-    manager._configDiskHash = hashBytes(data);
+    manager._configDiskHash = sha256Hex(data);
     manager.configCurrentRevision = 0;
     manager.configPersistedRevision = 0;
   } catch (error) {
@@ -314,9 +323,8 @@ const loadVaultsConfig = (manager: VaultManagerHost, key: Buffer): void => {
 
 export {
   assertLegacyConfigUnchanged,
-  currentConfigHash,
+  createConfigKeyRotation,
   defaultVaultsConfig,
-  fingerprintPath,
   loadVaultsConfig,
   markConfigDirty,
   normalizeRecoveredVaultsConfig,

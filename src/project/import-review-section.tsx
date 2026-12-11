@@ -6,8 +6,8 @@ import { RadioGroup, RadioGroupItem } from "../renderer/ui/radio-group";
 import { cn } from "../renderer/ui/utils";
 import type { ImportOccurrence } from "./bridge";
 import type { ImportChoice, ImportReveal, ImportRow } from "./components";
+import type { Status } from "./secret-presentation";
 import { Pill } from "./status-pill";
-import type { Status } from "./status-pill";
 
 const t = (key: string, vars?: Record<string, string | number>) =>
   i18n.t(key, vars);

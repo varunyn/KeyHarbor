@@ -429,7 +429,7 @@ test("clear invalidates a commit while its guarded write is waiting in the Vault
     content: "QUEUED=value",
     source: "text",
   });
-  const originalWriteFile = fs.promises.writeFile;
+  const originalOpen = fs.promises.open;
   let started;
   // oxlint-disable-next-line promise/avoid-new -- The harness exposes explicit settlement to control lifecycle and callback timing.
   const writeStarted = new Promise((resolve) => {
@@ -441,16 +441,16 @@ test("clear invalidates a commit while its guarded write is waiting in the Vault
     release = resolve;
   });
   let pauseNextVaultWrite = true;
-  fs.promises.writeFile = async (...args) => {
+  fs.promises.open = async (...args) => {
     if (pauseNextVaultWrite && String(args[0]).includes("vault-v2.enc.")) {
       pauseNextVaultWrite = false;
       started();
       await writeGate;
     }
-    return originalWriteFile(...args);
+    return originalOpen(...args);
   };
   t.after(() => {
-    fs.promises.writeFile = originalWriteFile;
+    fs.promises.open = originalOpen;
   });
 
   const save = session.withActiveSession(({ activeVault }) =>

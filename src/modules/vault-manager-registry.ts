@@ -7,6 +7,10 @@ import {
   SYSTEM_VAULT_NAME,
   validateVaultName,
 } from "./vault-manager-helpers.js";
+import {
+  openSecondaryVault,
+  wireVaultConflict,
+} from "./vault-manager-secondary.js";
 import type {
   ConflictNotifier,
   RegisteredVaultEntry,
@@ -22,23 +26,6 @@ const setConflictNotifier = (
   fn: ConflictNotifier | null
 ): void => {
   manager._conflictNotifier = typeof fn === "function" ? fn : null;
-};
-
-const wireVaultConflict = (
-  manager: VaultManagerHost,
-  vault: Vault | null
-): void => {
-  if (!vault) {
-    return;
-  }
-  vault.setConflictNotifier((payload) => {
-    if (manager._conflictNotifier) {
-      manager._conflictNotifier({
-        ...payload,
-        vaultId: vault.getVaultId(),
-      });
-    }
-  });
 };
 
 const checkVaultAvailability = (
@@ -124,11 +111,6 @@ const getActiveVault = (manager: VaultManagerHost): Vault | null => {
 const getActiveVaultId = (manager: VaultManagerHost): string =>
   manager.activeVaultId;
 
-const getVaultInstance = (
-  manager: VaultManagerHost,
-  vaultId: string
-): Vault | null => manager.vaults.get(vaultId) || null;
-
 const reactivateVault = async (
   manager: VaultManagerHost,
   vaultId: string
@@ -145,21 +127,15 @@ const reactivateVault = async (
   if (!checkVaultAvailability(manager, vaultId)) {
     return null;
   }
-  let keyBuffer;
   try {
-    const vault = new Vault(vaultEntry.path, { vaultId: vaultEntry.id });
-    keyBuffer = Buffer.from(vaultEntry.encryptionKey, "hex");
-    await vault.unlockWithKey(keyBuffer);
-    vault.setVaultId(vaultEntry.id);
-    wireVaultConflict(manager, vault);
-    manager.vaults.set(vaultId, vault);
-    return vault;
+    const opened = await openSecondaryVault(manager, vaultEntry);
+    if (opened?.identityRecorded) {
+      // Persisted with the next configuration save.
+      markConfigDirty(manager);
+    }
+    return opened?.vault ?? null;
   } catch {
     return null;
-  } finally {
-    if (keyBuffer) {
-      keyBuffer.fill(0);
-    }
   }
 };
 
@@ -368,10 +344,6 @@ const removeVault = (manager: VaultManagerHost, vaultId: string): void => {
     throw new Error(`Vault '${vaultId}' not found`);
   }
 
-  if (manager.activeVaultId === vaultId) {
-    manager.activeVaultId = SYSTEM_VAULT_ID;
-  }
-
   const vault = manager.vaults.get(vaultId);
   if (vault && !vault.isLocked && vault.isDirty()) {
     const error = new Error("Vault must be prepared before removal");
@@ -390,6 +362,9 @@ const removeVault = (manager: VaultManagerHost, vaultId: string): void => {
     manager.vaultsConfig.otherVaults = previousConfig;
     manager.configCurrentRevision = manager.configPersistedRevision;
     throw error;
+  }
+  if (manager.activeVaultId === vaultId) {
+    manager.activeVaultId = SYSTEM_VAULT_ID;
   }
   manager.vaults.delete(vaultId);
   if (vault && !vault.isLocked) {
@@ -473,7 +448,6 @@ export {
   getActiveVault,
   getActiveVaultId,
   getVaultByName,
-  getVaultInstance,
   getVaultList,
   getVaultStatus,
   importVault,
@@ -484,5 +458,4 @@ export {
   setConflictNotifier,
   switchVault,
   syncAllVaults,
-  wireVaultConflict,
 };

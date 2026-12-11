@@ -90,9 +90,6 @@ class RendererI18n {
         Object.hasOwn(vars, groups.name) ? String(vars[groups.name]) : match
     );
   }
-  getLocale() {
-    return this.locale;
-  }
   subscribe(listener: Listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

@@ -1,21 +1,20 @@
 #!/usr/bin/env node
 "use strict";
+import { spawnChildCommand } from "./child-command";
 import {
-  CHILD_SEPARATOR,
-  ENVIRONMENT_NAME_PATTERN,
+  getCommandArguments,
   parseArguments,
+  parseCommandOptions,
 } from "./keyharbor-arguments";
 import { showHelp } from "./keyharbor-help";
 
-const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const keyHarborClient = require("./keyharbor-client");
 const agentProxyClient = require("./agent-proxy-client");
 
-const { KEYHARBOR_DIR, getServerInfo, isElectronAppRunning, sendRequest } =
-  keyHarborClient;
+const { KEYHARBOR_DIR, sendRequest } = keyHarborClient;
 interface ChildExit {
   code: number | null;
   signal: NodeJS.Signals | null;
@@ -28,61 +27,93 @@ const { environmentName } = parsed;
 const { args } = parsed;
 const [command] = args;
 
+const AGENT_USAGE =
+  "Usage: keyharbor agent --project=<name> --key=<key> --origin=https://api.example.com [--auth-header=<header>] [--auth-prefix=<prefix>] -- <command> [args...]";
+const RUN_USAGE =
+  "Usage: keyharbor run --project=<name> [--env=<name>] -- <command> [args...]";
+
+// Selectors each command honors; any other supplied selector is an error
+// rather than being silently ignored.
+const COMMAND_SELECTORS = new Map<string, readonly string[]>(
+  Object.entries({
+    agent: ["--vault", "--env"],
+    create: ["--vault"],
+    environments: ["--vault"],
+    get: ["--vault", "--env"],
+    list: ["--vault"],
+    mcp: [],
+    run: ["--vault", "--env"],
+    set: ["--vault", "--env"],
+    vaults: [],
+  })
+);
+
+const getUnsupportedSelector = (): string | null => {
+  const supported = COMMAND_SELECTORS.get(command);
+  if (!supported) {
+    return null;
+  }
+  if (vaultName && !supported.includes("--vault")) {
+    return "--vault";
+  }
+  if (environmentName && !supported.includes("--env")) {
+    return "--env";
+  }
+  return null;
+};
+
 const withVault = (data) => (vaultName ? { ...data, vaultName } : data);
 const withSelectors = (data) => ({
   ...withVault(data),
   ...(environmentName ? { environmentName } : {}),
 });
+
+const failUsage = (message: string, usage: string) => {
+  console.error(`Error: ${message}`);
+  console.error(usage);
+  process.exitCode = 1;
+};
+
+const exitCodeOf = (exit: ChildExit): number =>
+  exit.signal || typeof exit.code !== "number" ? 1 : exit.code;
+
 // eslint-disable-next-line complexity -- This handler owns approval, child lifetime, revocation, and CA cleanup.
 const handleAgent = async () => {
-  const { separatorIndex } = parsed;
-  if (separatorIndex === -1 || parsed.childArgs.length === 0) {
-    console.error(
-      "Usage: keyharbor agent --project=<name> --key=<key> --origin=https://api.example.com -- <command> [args]"
-    );
-    process.exitCode = 1;
+  const {
+    options,
+    operands,
+    error: optionsError,
+  } = parseCommandOptions(
+    getCommandArguments(parsed),
+    ["project", "key", "origin", "auth-header", "auth-prefix"],
+    ["auth-prefix"]
+  );
+  if (optionsError) {
+    failUsage(optionsError, AGENT_USAGE);
     return;
   }
-  const { argv } = process;
-  const options = argv.slice(2, 2 + separatorIndex).slice(1);
-  const getOption = (name) =>
-    options.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
-  const projectName = getOption("project");
-  const key = getOption("key");
-  const origin = getOption("origin");
-  if (
-    !projectName ||
-    !key ||
-    !origin ||
-    options.filter((arg) => arg.startsWith("--project=")).length !== 1 ||
-    options.filter((arg) => arg.startsWith("--key=")).length !== 1 ||
-    options.filter((arg) => arg.startsWith("--origin=")).length !== 1
-  ) {
-    console.error(
-      "Error: agent requires exactly one --project, --key, and --origin option before --."
+  if (operands.length > 0 || parsed.childArgs.length === 0) {
+    failUsage("agent runs a command given after --.", AGENT_USAGE);
+    return;
+  }
+  const projectName = options.get("project");
+  const key = options.get("key");
+  const origin = options.get("origin");
+  if (!projectName || !key || !origin) {
+    failUsage(
+      "agent requires --project, --key, and --origin before --.",
+      AGENT_USAGE
     );
-    process.exitCode = 1;
     return;
   }
   let originUrl;
   try {
-    originUrl = new URL(origin);
+    originUrl = agentProxyClient.parseAgentOrigin(origin);
   } catch {
-    originUrl = null;
-  }
-  if (
-    !originUrl ||
-    originUrl.protocol !== "https:" ||
-    originUrl.pathname !== "/" ||
-    originUrl.search ||
-    originUrl.hash ||
-    originUrl.username ||
-    originUrl.password
-  ) {
-    console.error(
-      "Error: --origin must be an HTTPS origin, such as https://api.example.com."
+    failUsage(
+      "--origin must be an HTTPS origin, such as https://api.example.com.",
+      AGENT_USAGE
     );
-    process.exitCode = 1;
     return;
   }
   const request = {
@@ -91,11 +122,11 @@ const handleAgent = async () => {
     projectName,
     ...(environmentName ? { environmentName } : {}),
     ...(vaultName ? { vaultName } : {}),
-    ...(options.some((arg) => arg.startsWith("--auth-header="))
-      ? { authHeader: getOption("auth-header") }
+    ...(options.has("auth-header")
+      ? { authHeader: options.get("auth-header") }
       : {}),
-    ...(options.some((arg) => arg.startsWith("--auth-prefix="))
-      ? { authPrefix: getOption("auth-prefix") }
+    ...(options.has("auth-prefix")
+      ? { authPrefix: options.get("auth-prefix") }
       : {}),
   };
   let session;
@@ -103,22 +134,7 @@ const handleAgent = async () => {
   let child;
   const signalHandlers = new Map();
   try {
-    const response = await sendRequest("createAgentSession", request);
-    if (!response.success) {
-      throw new Error(
-        "Agent session approval was denied or could not be created."
-      );
-    }
-    session = response.data;
-    if (
-      !session ||
-      typeof session.sessionId !== "string" ||
-      typeof session.proxyUrl !== "string" ||
-      typeof session.caCertificate !== "string" ||
-      typeof session.placeholder !== "string"
-    ) {
-      throw new Error("KeyHarbor returned an invalid approved session.");
-    }
+    session = await agentProxyClient.createAgentSession(sendRequest, request);
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "keyharbor-agent-"));
     fs.chmodSync(directory, 0o700);
     const caPath = agentProxyClient.writePublicCa(
@@ -128,8 +144,7 @@ const handleAgent = async () => {
     const env = agentProxyClient.createAgentEnvironment(session);
     agentProxyClient.addCaEnvironment(env, caPath);
     env[key] = session.placeholder;
-    const [cmd, ...cmdArgs] = parsed.childArgs;
-    child = spawn(cmd, cmdArgs, { env, shell: false, stdio: "inherit" });
+    child = spawnChildCommand(parsed.childArgs, env);
     const forwardSignal = (signal) => {
       child?.kill(signal);
       const killTimer = setTimeout(() => child?.kill("SIGKILL"), 5000);
@@ -145,8 +160,7 @@ const handleAgent = async () => {
       child.once("error", reject);
       child.once("close", (code, signal) => resolve({ code, signal }));
     });
-    process.exitCode =
-      exit.signal || typeof exit.code !== "number" ? 1 : exit.code;
+    process.exitCode = exitCodeOf(exit);
   } catch (error) {
     console.error(
       `Error: ${error instanceof Error ? error.message : "Agent command failed."}`
@@ -164,74 +178,82 @@ const handleAgent = async () => {
     }
   }
 };
+
+/** The child argv: everything after `--`, or the legacy operands without it. */
+const getRunCommand = (operands: string[]): string[] | null => {
+  if (parsed.separatorIndex === -1) {
+    return operands;
+  }
+  return operands.length === 0 ? parsed.childArgs : null;
+};
+
+// Status lines go to stderr so stdout carries only the child's output.
 const handleRun = async () => {
-  const projectIndex = args.findIndex((arg) => arg.startsWith("--project="));
-  if (projectIndex === -1) {
-    console.error("Error: --project flag is required");
-    process.exit(1);
+  const {
+    options,
+    operands,
+    error: optionsError,
+  } = parseCommandOptions(getCommandArguments(parsed), ["project"]);
+  if (optionsError) {
+    failUsage(optionsError, RUN_USAGE);
+    return;
   }
-  const [, projectName] = args[projectIndex].split("=");
-  let commandToRun = args.slice(projectIndex + 1);
-  const separatorIndex = commandToRun.indexOf(CHILD_SEPARATOR);
-  if (separatorIndex !== -1) {
-    commandToRun = commandToRun.slice(separatorIndex + 1);
+  const projectName = options.get("project");
+  if (!projectName) {
+    failUsage("--project is required.", RUN_USAGE);
+    return;
   }
-  if (commandToRun.length === 0) {
-    console.error("Error: No command to run");
-    process.exit(1);
-  }
-  try {
-    const vaultLabel = vaultName ? ` (vault: ${vaultName})` : "";
-    const environmentLabel = environmentName
-      ? `, environment "${environmentName}"`
-      : "";
-    console.log(
-      `Requesting approval for secrets from project "${projectName}"${environmentLabel}${vaultLabel}...`
+  const commandToRun = getRunCommand(operands);
+  if (!commandToRun?.length) {
+    failUsage(
+      commandToRun ? "No command to run." : "Unexpected arguments before --.",
+      RUN_USAGE
     );
-    const response = await sendRequest(
-      "getAllSecrets",
-      withSelectors({ projectName })
-    );
-    if (!response.success) {
-      console.error(`Error: ${response.error}`);
-      process.exit(1);
-    }
-    const secrets: Record<string, SecretView> = response.data || {};
-    const approvedCount = Object.keys(secrets).length;
-    if (approvedCount === 0) {
-      console.log(
-        `No secrets found in project "${projectName}". Running command without environment variables...`
-      );
-    } else {
-      console.log(`${approvedCount} secret(s) approved.`);
-    }
-    const env = { ...process.env };
-    for (const [key, secret] of Object.entries(secrets)) {
-      env[key] = String(
-        secret && typeof secret === "object" && Object.hasOwn(secret, "value")
-          ? (secret.value ?? "")
-          : (secret ?? "")
-      );
-    }
-    const [cmd, ...cmdArgs] = commandToRun;
-    console.log(`\nRunning command: ${commandToRun.join(" ")}\n`);
-    const child = spawn(cmd, cmdArgs, {
-      env,
-      // Allow shell features like pipes, conjunctions, and redirects.
-      shell: true,
-      stdio: "inherit",
-    });
-    child.on("error", (error) => {
-      console.error(`Failed to start command: ${error.message}`);
-      process.exit(1);
-    });
-    child.on("exit", (code) => {
-      process.exit(typeof code === "number" ? code : 1);
-    });
-  } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
+    return;
   }
+  const vaultLabel = vaultName ? ` (vault: ${vaultName})` : "";
+  const environmentLabel = environmentName
+    ? `, environment "${environmentName}"`
+    : "";
+  console.error(
+    `Requesting approval for secrets from project "${projectName}"${environmentLabel}${vaultLabel}...`
+  );
+  const response = await sendRequest(
+    "getAllSecrets",
+    withSelectors({ projectName })
+  );
+  if (!response.success) {
+    console.error(`Error: ${response.error}`);
+    process.exitCode = 1;
+    return;
+  }
+  const secrets: Record<string, SecretView> = response.data || {};
+  const approvedCount = Object.keys(secrets).length;
+  if (approvedCount === 0) {
+    console.error(
+      `No secrets found in project "${projectName}". Running command without environment variables...`
+    );
+  } else {
+    console.error(`${approvedCount} secret(s) approved.`);
+  }
+  const env = { ...process.env };
+  for (const [key, secret] of Object.entries(secrets)) {
+    env[key] = String(
+      secret && typeof secret === "object" && Object.hasOwn(secret, "value")
+        ? (secret.value ?? "")
+        : (secret ?? "")
+    );
+  }
+  console.error(`Running command: ${commandToRun.join(" ")}`);
+  const child = spawnChildCommand(commandToRun, env);
+  // eslint-disable-next-line promise/avoid-new -- ChildProcess exposes close/error events.
+  const exit = await new Promise<ChildExit>((resolve, reject) => {
+    child.once("error", (spawnError) =>
+      reject(new Error(`Failed to start command: ${spawnError.message}`))
+    );
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  process.exitCode = exitCodeOf(exit);
 };
 const requestData = async (action: string, data: Record<string, string>) => {
   const response = await sendRequest(action, data);
@@ -311,12 +333,6 @@ const handleCreate = async () => {
     process.exit(1);
   }
   const [projectName] = args.slice(1);
-  if (environmentName) {
-    console.error(
-      "Error: --env is not valid for project creation. Environments are managed in the KeyHarbor desktop app."
-    );
-    process.exit(1);
-  }
   const project = await requestData(
     "createProject",
     withVault({ projectName })
@@ -353,21 +369,26 @@ const main = async () => {
     showHelp();
     return;
   }
+  const unsupportedSelector = getUnsupportedSelector();
+  if (unsupportedSelector) {
+    console.error(
+      `Error: ${unsupportedSelector} is not valid for "${command}".${command === "mcp" ? " MCP tools take vaultName and environmentName per call." : ""}`
+    );
+    process.exit(1);
+  }
   if (command === "mcp") {
+    const mcpArgs = args.slice(1);
+    if (mcpArgs.some((arg) => arg !== "--secretless")) {
+      console.error("Usage: keyharbor mcp [--secretless]");
+      process.exit(1);
+    }
     const { runKeyHarborMcpServer } = await import("./keyharbor-mcp.mjs");
-    runKeyHarborMcpServer(args.includes("--secretless"));
+    runKeyHarborMcpServer(mcpArgs.length > 0);
     return;
   }
   if (!fs.existsSync(KEYHARBOR_DIR)) {
     console.error(
       "Error: KeyHarbor is not set up. Please run the GUI application first."
-    );
-    process.exit(1);
-  }
-  const isRunning = await isElectronAppRunning();
-  if (!isRunning) {
-    console.error(
-      "Error: KeyHarbor app is not running. Please start the GUI application first."
     );
     process.exit(1);
   }
@@ -429,10 +450,3 @@ if (require.main === module) {
     }
   })();
 }
-module.exports = {
-  ENVIRONMENT_NAME_PATTERN,
-  getServerInfo,
-  isElectronAppRunning,
-  parseArguments,
-  sendRequest,
-};

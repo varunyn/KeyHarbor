@@ -11,35 +11,24 @@ export interface Entry {
 export type Status = "config" | "expired" | "rotate" | "healthy";
 const SECRET_NAME =
   /(?:secret|token|passwd|password|private|credential|passphrase|(?:[^a-z]|^)(?:auth|session|salt|key)(?:[^a-z]|$))/iu;
-const PLAIN_URL = /^https?:\/\/\S+$/iu;
-const PLAIN_SCALAR = /^(?:true|false|yes|no|on|off|\d+(?:\.\d+)?)$/iu;
 const ROTATE_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 const EXPIRING_SOON_MS = 7 * 24 * 60 * 60 * 1000;
 export const mask = (value: unknown) => {
   const text = String(value ?? "");
   return text.length <= 4 ? "••••" : `••••••••${text.slice(-4)}`;
 };
-export const deriveType = (
-  key: string,
-  value: unknown
-): "secret" | "config" => {
-  if (SECRET_NAME.test(key)) {
-    return "secret";
-  }
-  const text = String(value ?? "").trim();
-  return (PLAIN_URL.test(text) && !text.includes("@")) ||
-    PLAIN_SCALAR.test(text)
-    ? "config"
-    : "secret";
-};
+/**
+ * Labels an entry from its key name only. The value never influences the label,
+ * and every value stays masked until explicitly revealed.
+ */
+export const deriveType = (key: string): "secret" | "config" =>
+  SECRET_NAME.test(key) ? "secret" : "config";
 export const statusFor = (
   entry: SecretRecord,
   type: "secret" | "config",
   now = Date.now()
 ): Status => {
-  if (type === "config") {
-    return "config";
-  }
+  // An explicit expiry applies to every entry; age-based rotation only to secrets.
   if (entry.expiresAt) {
     const expiry = Date.parse(entry.expiresAt);
     if (Number.isFinite(expiry)) {
@@ -51,12 +40,32 @@ export const statusFor = (
       }
     }
   }
+  if (type === "config") {
+    return "config";
+  }
   const updated = Date.parse(entry.updatedAt || entry.createdAt || "");
   return Number.isFinite(updated) &&
     updated > 0 &&
     now - updated > ROTATE_AGE_MS
     ? "rotate"
     : "healthy";
+};
+export const formatDate = (value?: string | null) => {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+  try {
+    return date.toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  } catch {
+    return date.toISOString();
+  }
 };
 export const relative = (value?: string | null) => {
   if (!value) {

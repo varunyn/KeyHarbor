@@ -19,9 +19,6 @@ const approval: ApprovalBridge = {
 };
 
 const api = {
-  app: {
-    quit: () => ipcRenderer.invoke("app:quit"),
-  },
   approval,
   cli: {
     check: () => ipcRenderer.invoke("cli:check"),
@@ -104,7 +101,6 @@ const api = {
     delete: (target, key) => ipcRenderer.invoke("secret:delete", target, key),
     export: (target, mode = "raw", options = {}) =>
       ipcRenderer.invoke("secrets:export", target, mode, options),
-    get: (target, key) => ipcRenderer.invoke("secret:get", target, key),
     getAll: (target) => ipcRenderer.invoke("secrets:get", target),
     getHistory: (target, key) =>
       ipcRenderer.invoke("secret:getHistory", target, key),
@@ -136,22 +132,12 @@ const api = {
       }
       return ipcRenderer.invoke("secrets:importFolderScan", target, folderPath);
     },
-    importFolderStage: (target, folder) =>
-      ipcRenderer.invoke(
-        "secrets:importFolderStage",
-        target,
-        webUtils.getPathForFile(folder)
-      ),
-    importFolderStageChoice: (target, choiceId) =>
-      ipcRenderer.invoke("secrets:importFolderStageChoice", target, choiceId),
     importFolderStageChoices: (selections) =>
       ipcRenderer.invoke("secrets:importFolderStageChoices", selections),
     importPreview: (target, input) =>
       ipcRenderer.invoke("secrets:importPreview", target, input),
     importReveal: (handle, key, occurrenceId) =>
       ipcRenderer.invoke("secrets:importReveal", handle, key, occurrenceId),
-    rename: (target, fromKey, toKey) =>
-      ipcRenderer.invoke("secret:rename", target, fromKey, toKey),
     restoreVersion: (target, key, versionIndex) =>
       ipcRenderer.invoke("secret:restoreVersion", target, key, versionIndex),
     set: (target, key, value, expiresAt = null, meta = {}) =>
@@ -256,7 +242,6 @@ const api = {
         reconciliationId,
         decision
       ),
-    save: () => ipcRenderer.invoke("vault:save"),
     sessionSnapshot: () => ipcRenderer.invoke("vault:sessionSnapshot"),
     setup: (password) => ipcRenderer.invoke("vault:setup", password),
     switch: (vaultId) => ipcRenderer.invoke("vault:switch", vaultId),

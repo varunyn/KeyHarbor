@@ -1,4 +1,4 @@
-import type { EnvironmentTarget } from "../project/bridge";
+import { isEnvironmentTarget } from "./environment-target";
 import { sessionErrorResponse } from "./project-bridge-support";
 
 interface EnvironmentSummary {
@@ -41,22 +41,6 @@ interface IpcMainLike {
     listener: (_event: unknown, ...args: unknown[]) => unknown
   ) => void;
 }
-
-const validTarget = (value: unknown): value is EnvironmentTarget => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const target = value;
-  return (
-    Object.keys(target).length === 2 &&
-    "projectName" in target &&
-    typeof target.projectName === "string" &&
-    target.projectName.length > 0 &&
-    "environmentId" in target &&
-    typeof target.environmentId === "string" &&
-    target.environmentId.length > 0
-  );
-};
 
 /** Desktop-only Environment management at the admitted VaultSession boundary. */
 export const registerEnvironmentManagementIpc = ({
@@ -105,7 +89,7 @@ export const registerEnvironmentManagementIpc = ({
   );
 
   ipcMain.handle("project:environment:rename", async (_event, target, name) => {
-    if (!validTarget(target) || typeof name !== "string") {
+    if (!isEnvironmentTarget(target) || typeof name !== "string") {
       return {
         error: "A Project, Environment, and name are required",
         success: false,
@@ -135,7 +119,7 @@ export const registerEnvironmentManagementIpc = ({
     "project:environment:delete",
     async (_event, target, replacementDefaultEnvironmentId) => {
       if (
-        !validTarget(target) ||
+        !isEnvironmentTarget(target) ||
         (replacementDefaultEnvironmentId !== undefined &&
           typeof replacementDefaultEnvironmentId !== "string")
       ) {

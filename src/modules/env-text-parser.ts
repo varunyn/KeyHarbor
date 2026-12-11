@@ -1,6 +1,12 @@
+import { SECRET_KEY_CHARACTERS } from "./secret-creation";
+
 const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_ASSIGNMENTS = 5000;
-const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+/** Keys use the Vault Secret key contract so exported files always import again. */
+const ASSIGNMENT_PREFIX = new RegExp(
+  String.raw`^\s*(?:export\s+)?(?<key>${SECRET_KEY_CHARACTERS})\s*=`,
+  "u"
+);
 
 type DiagnosticCode =
   | "invalid_input"
@@ -10,7 +16,6 @@ type DiagnosticCode =
   | "unterminated_fence"
   | "unsupported_content"
   | "invalid_assignment"
-  | "invalid_key"
   | "unterminated_quote"
   | "trailing_material"
   | "empty_input"
@@ -140,9 +145,7 @@ const parseAssignment = (
   startIndex: number
 ): AssignmentParseResult => {
   const firstLine = lines[startIndex];
-  const prefix = /^\s*(?:export\s+)?(?<key>[A-Za-z_][A-Za-z0-9_]*)\s*=/u.exec(
-    firstLine.text
-  );
+  const prefix = ASSIGNMENT_PREFIX.exec(firstLine.text);
   if (!prefix) {
     return { error: "invalid_assignment", lastIndex: startIndex };
   }
@@ -200,12 +203,10 @@ const parseAssignment = (
   }
 };
 
-const diagnosticMessage = (code: AssignmentError | "invalid_key"): string =>
+const diagnosticMessage = (code: AssignmentError): string =>
   // eslint-disable-next-line sort-keys -- Preserve the established serialized field order and protocol/fixture identities.
   ({
     invalid_assignment: "Line must contain a supported KEY=value assignment.",
-    invalid_key:
-      "Assignment key must use letters, digits, or underscores and start with a letter or underscore.",
     unterminated_quote: "Quoted value is not closed.",
     trailing_material:
       "Only whitespace or a comment may follow a quoted value.",
@@ -273,16 +274,6 @@ const parseEnvironmentText = (source: unknown): ParseResult => {
       continue;
     }
     index = parsed.lastIndex;
-    if (!KEY_PATTERN.test(parsed.key)) {
-      // eslint-disable-next-line sort-keys -- Preserve the established serialized field order and protocol/fixture identities.
-      diagnostics.push({
-        line: lineNumber,
-        code: "invalid_key",
-        message:
-          "Assignment key must use letters, digits, or underscores and start with a letter or underscore.",
-      });
-      continue;
-    }
     // eslint-disable-next-line sort-keys -- Preserve the established serialized field order and protocol/fixture identities.
     assignments.push({
       key: parsed.key,
@@ -314,5 +305,4 @@ const parseEnvironmentText = (source: unknown): ParseResult => {
   return { assignments, diagnostics };
 };
 
-// eslint-disable-next-line sort-keys -- Preserve the established serialized field order and protocol/fixture identities.
-export = { parseEnvironmentText, MAX_INPUT_BYTES, MAX_ASSIGNMENTS };
+export = { MAX_INPUT_BYTES, parseEnvironmentText };

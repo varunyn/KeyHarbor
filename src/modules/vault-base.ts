@@ -3,23 +3,17 @@ import VaultReconciliation = require("./vault-reconciliation");
 import { SEALED_DATA, SEALED_KEY } from "./vault-auth";
 import {
   applySecretImportBatch,
-  applySecretImportBatchNow,
   clearProjectConfigurationBaseline,
   getImportProjectSnapshot,
   getProjectConfigurationBaseline,
   replaceProjectConfigurationBaseline,
-  setProjectConfigurationBaselineNow,
 } from "./vault-baseline-import";
 import {
   createEnvironment,
   deleteEnvironment,
-  deleteEnvironmentIncarnation,
   environmentForSelector,
-  environmentIncarnationKey,
-  getEnvironmentIncarnation,
   getEnvironmentTargetIdentity,
   getEnvironments,
-  normalizeEnvironmentName,
   reconcileEnvironmentIncarnations,
   reconcileProjectIncarnations,
   renameEnvironment,
@@ -29,15 +23,12 @@ import {
   setEnvironmentIncarnation,
 } from "./vault-environments";
 import { isFunction, sha256Hex } from "./vault-helpers";
-import { normalizeVaultData } from "./vault-normalization";
 import {
   approveRecoveredLegacySource,
   assertLegacyInputsUnchanged,
   createRecoverySnapshot,
-  fingerprintPath,
   loadRecoverySnapshot,
   migrateLegacyFiles,
-  normalizeRecoveryBaseline,
   persistLegacyIdentity,
 } from "./vault-recovery";
 import {
@@ -45,10 +36,8 @@ import {
   getSecret,
   getSecretHistory,
   getSecrets,
-  normalizeSecretMeta,
   renameSecret,
   restoreSecretVersion,
-  secretMetaChanged,
   setSecret,
   setSecrets,
 } from "./vault-secrets";
@@ -65,7 +54,6 @@ import type {
   RecoverySnapshot,
   SecretHistoryResult,
   SecretImportChange,
-  SecretMetadata,
   SecretReadView,
   TargetExpectation,
   TargetSelector,
@@ -205,10 +193,6 @@ export abstract class VaultBase {
     this._assertLegacyInputsUnchanged();
   }
 
-  _normalizeData(): void {
-    normalizeVaultData(this);
-  }
-
   _installData(nextData?: VaultData): void {
     if (!nextData) {
       return;
@@ -227,12 +211,6 @@ export abstract class VaultBase {
     assertLegacyInputsUnchanged(this);
   }
 
-  // Keep this helper on the existing overridable instance API.
-  // eslint-disable-next-line class-methods-use-this
-  _fingerprintPath(filePath: string): string {
-    return fingerprintPath(filePath);
-  }
-
   _persistLegacyIdentity(): Promise<boolean> {
     return persistLegacyIdentity(this);
   }
@@ -249,15 +227,6 @@ export abstract class VaultBase {
     } = {}
   ): void {
     loadRecoverySnapshot(this, snapshot, key, options);
-  }
-
-  // Keep this helper on the existing overridable instance API.
-  // eslint-disable-next-line class-methods-use-this
-  _normalizeRecoveryBaseline(
-    baseline: VaultBoundaryValue,
-    normalizedData: VaultData
-  ): VaultSyncBaseline {
-    return normalizeRecoveryBaseline(baseline, normalizedData);
   }
 
   approveRecoveredLegacySource(): Promise<boolean> {
@@ -280,31 +249,8 @@ export abstract class VaultBase {
     return getEnvironmentTargetIdentity(this, selector);
   }
 
-  // Keep this helper on the existing overridable instance API.
-  // eslint-disable-next-line class-methods-use-this
-  _environmentIncarnationKey(
-    projectName: string,
-    environmentId: string
-  ): string {
-    return environmentIncarnationKey(projectName, environmentId);
-  }
-
-  _getEnvironmentIncarnation(
-    projectName: string,
-    environmentId: string
-  ): string | null {
-    return getEnvironmentIncarnation(this, projectName, environmentId);
-  }
-
   _setEnvironmentIncarnation(projectName: string, environmentId: string): void {
     setEnvironmentIncarnation(this, projectName, environmentId);
-  }
-
-  _deleteEnvironmentIncarnation(
-    projectName: string,
-    environmentId: string
-  ): void {
-    deleteEnvironmentIncarnation(this, projectName, environmentId);
   }
 
   getEnvironments(projectName: string): EnvironmentSummary[] {
@@ -321,12 +267,6 @@ export abstract class VaultBase {
     newName: string
   ): EnvironmentTargetIdentity {
     return renameEnvironment(this, projectName, environmentId, newName);
-  }
-
-  // Keep this helper on the existing overridable instance API.
-  // eslint-disable-next-line class-methods-use-this
-  _normalizeEnvironmentName(name: string): string {
-    return normalizeEnvironmentName(name);
   }
 
   setDefaultEnvironment(projectName: string, environmentId: string): boolean {
@@ -386,33 +326,12 @@ export abstract class VaultBase {
     return clearProjectConfigurationBaseline(this, selector, expected);
   }
 
-  _setProjectConfigurationBaselineNow(
-    selector: TargetSelector,
-    requiredKeys: string[] | null,
-    expected: TargetExpectation
-  ): BaselineMutationResult {
-    return setProjectConfigurationBaselineNow(
-      this,
-      selector,
-      requiredKeys,
-      expected
-    );
-  }
-
   applySecretImportBatch(
     selector: TargetSelector,
     changes: SecretImportChange[],
     expected?: TargetExpectation
   ): Promise<void> {
     return applySecretImportBatch(this, selector, changes, expected);
-  }
-
-  _applySecretImportBatchNow(
-    selector: TargetSelector,
-    changes: SecretImportChange[],
-    expected?: TargetExpectation
-  ): void {
-    applySecretImportBatchNow(this, selector, changes, expected);
   }
 
   getSecrets(selector: TargetSelector): Record<string, SecretReadView> {
@@ -431,18 +350,6 @@ export abstract class VaultBase {
     meta?: { description?: string; tags?: string[] } | null
   ): void {
     setSecret(this, selector, key, value, expiresAt, meta ?? undefined);
-  }
-
-  // Keep this helper on the existing overridable instance API.
-  // eslint-disable-next-line class-methods-use-this
-  _normalizeSecretMeta(meta: VaultBoundaryValue = null): SecretMetadata {
-    return normalizeSecretMeta(meta);
-  }
-
-  // Keep this helper on the existing overridable instance API.
-  // eslint-disable-next-line class-methods-use-this
-  _secretMetaChanged(prev: SecretMetadata, next: SecretMetadata): boolean {
-    return secretMetaChanged(prev, next);
   }
 
   setSecrets(selector: TargetSelector, secrets: Record<string, string>): void {

@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
-import { AGENT_APPROVAL_TIMEOUT_MS } from "../modules/agent-proxy-timeouts";
+import { APPROVAL_TIMEOUT_MS } from "../modules/approval-timeouts";
 import { SECRET_CREATION_TIMEOUT_MS } from "../modules/secret-creation";
 import type { ApprovalRequest } from "../project/bridge";
 import { useRendererTranslation } from "../renderer/providers";
@@ -51,7 +51,7 @@ const AgentApprovalDetails = ({
   row,
 }: {
   request: ApprovalRequest | null;
-  row: (id: string, label: string, value?: string) => React.ReactNode;
+  row: (id: string, label: string, value?: React.ReactNode) => React.ReactNode;
 }) => {
   const { t } = useRendererTranslation();
   if (!request || !isAgentApproval(request)) {
@@ -114,7 +114,7 @@ const approvalTimeoutSeconds = (request: ApprovalRequest | null) => {
   if (request?.action === "createSecret") {
     return SECRET_CREATION_TIMEOUT_MS / 1000;
   }
-  return isAgentApproval(request) ? AGENT_APPROVAL_TIMEOUT_MS / 1000 : 30;
+  return APPROVAL_TIMEOUT_MS / 1000;
 };
 
 const approvalTitle = {
@@ -125,13 +125,15 @@ const approvalTitle = {
   write: "approval.title",
 };
 
-const formatApprovalKeys = (request: ApprovalRequest | null) => {
-  const keys = request?.keys?.join(", ") ?? "";
-  if (request?.action !== "createSecret" && keys.length > 100) {
-    return `${keys.slice(0, 30)}...`;
-  }
-  return keys;
-};
+/** Lists every requested key: approval grants all of them, so none may be hidden. */
+const approvalKeyList = (keys: string[] | undefined) =>
+  keys?.length ? (
+    <ul className="m-0 list-none p-0">
+      {keys.map((key) => (
+        <li key={key}>{key}</li>
+      ))}
+    </ul>
+  ) : undefined;
 
 export const ApprovalScreen = () => {
   const { t } = useRendererTranslation();
@@ -143,7 +145,8 @@ export const ApprovalScreen = () => {
   const responded = useRef(false);
   const timer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
-  const approveRef = useRef<HTMLButtonElement>(null);
+  // Focus the dialog rather than Approve so a stray Enter or Space cannot grant access.
+  const dialogRef = useRef<HTMLElement>(null);
   const valueRef = useRef("");
   const [hasValue, setHasValue] = useState(false);
   const requestRef = useRef<ApprovalRequest | null>(latestApproval);
@@ -162,7 +165,7 @@ export const ApprovalScreen = () => {
         timeLeft: approvalTimeoutSeconds(request),
       });
       if (request.action !== "createSecret") {
-        approveRef.current?.focus();
+        dialogRef.current?.focus();
       }
     };
     approvalListeners.add(receive);
@@ -238,7 +241,7 @@ export const ApprovalScreen = () => {
     document.addEventListener("keydown", key);
     const focus = () => {
       if (requestRef.current?.action !== "createSecret") {
-        approveRef.current?.focus();
+        dialogRef.current?.focus();
       }
     };
     window.addEventListener("focus", focus);
@@ -261,7 +264,7 @@ export const ApprovalScreen = () => {
     0,
     (state.timeLeft / approvalTimeoutSeconds(request)) * 100
   );
-  const row = (id: string, label: string, value?: string) => (
+  const row = (id: string, label: string, value?: React.ReactNode) => (
     <div className="mb-[8px] flex gap-[10px] last:mb-0" key={id}>
       <div
         className="text-muted-foreground w-[45%] max-w-[128px] shrink-0 font-semibold"
@@ -280,8 +283,10 @@ export const ApprovalScreen = () => {
   return (
     <main className="flex h-dvh flex-col items-center justify-center p-[20px]">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         aria-labelledby="title"
-        className="border-border bg-card text-foreground flex max-h-full w-full max-w-[520px] flex-col rounded-[8px] border border-solid p-[20px]"
+        className="border-border bg-card text-foreground flex max-h-full w-full max-w-[520px] flex-col rounded-[8px] border border-solid p-[20px] focus-visible:outline-none"
       >
         <div className="flex shrink-0 gap-[8px]">
           <Lock className="mb-[20px] size-[28px] shrink-0" aria-hidden="true" />
@@ -303,7 +308,7 @@ export const ApprovalScreen = () => {
           {row("vault", "approval.vault", request?.vaultName)}
           {row("project", "approval.project", request?.projectName)}
           {row("environment", "approval.environment", request?.environmentName)}
-          {row("keys", "approval.keys", formatApprovalKeys(request))}
+          {row("keys", "approval.keys", approvalKeyList(request?.keys))}
           {!isSecretCreation &&
             row("action", "approval.action", t(actionLabel))}
           <AgentApprovalDetails request={request} row={row} />
@@ -338,7 +343,6 @@ export const ApprovalScreen = () => {
             type="button"
             className="h-[40px] flex-1 text-[14px]"
             id="approve-btn"
-            ref={approveRef}
             disabled={
               !request || state.responded || (isSecretCreation && !hasValue)
             }

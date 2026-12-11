@@ -73,12 +73,11 @@ export const httpThrowIfAborted = (signal: AbortSignal | null) => {
   throw error;
 };
 
-export const httpAwaitWithAbort = async <T>(
-  bridge: HttpServer,
+const awaitWithAbort = async <T>(
   promise: Promise<T>,
   signal: AbortSignal | null
 ): Promise<T> => {
-  bridge._throwIfAborted(signal);
+  httpThrowIfAborted(signal);
   if (!signal || typeof signal.addEventListener !== "function") {
     return await promise;
   }
@@ -88,7 +87,7 @@ export const httpAwaitWithAbort = async <T>(
   const aborted = new Promise<never>((_resolve, reject) => {
     onAbort = () => {
       try {
-        bridge._throwIfAborted(signal);
+        httpThrowIfAborted(signal);
       } catch (error) {
         reject(error);
       }
@@ -102,13 +101,28 @@ export const httpAwaitWithAbort = async <T>(
   }
 };
 
+/** Vault identity shown in approvals and recorded in access logs. */
+export const httpVaultIdentity = (
+  bridge: HttpServer,
+  vault: HttpVault
+): Pick<CapturedTarget, "vaultId" | "vaultInstanceId" | "vaultName"> => {
+  const vaultId = vault.getVaultId?.() || null;
+  const vaultName =
+    bridge.vaultManager?.getVaultList?.().find((entry) => entry.id === vaultId)
+      ?.name || (vaultId === "system" || vaultId === null ? "System" : "Vault");
+  return {
+    vaultId,
+    vaultInstanceId: vault.getVaultInstanceId?.() || null,
+    vaultName,
+  };
+};
+
 /**
  * Resolves the external selector exactly once. An omitted Environment name
  * resolves to the Project default; an explicitly supplied but malformed,
  * conflicting, or unknown Environment is rejected before approval instead of
  * degrading to the default.
  */
-
 export const httpCaptureTarget = (
   bridge: HttpServer,
   vault: HttpVault,
@@ -135,12 +149,6 @@ export const httpCaptureTarget = (
       : { projectName: data.projectName };
   const target = vault.resolveEnvironmentTarget(selector);
   const identity = vault.getEnvironmentTargetIdentity(target);
-  const vaultId = vault.getVaultId?.() || null;
-  const vaultName =
-    bridge.vaultManager
-      ?.getVaultList?.()
-      .find((entry: { id: string; name: string }) => entry.id === vaultId)
-      ?.name || (vaultId === "system" || vaultId === null ? "System" : "Vault");
   return {
     identity: {
       environmentId: identity.environmentId,
@@ -150,9 +158,7 @@ export const httpCaptureTarget = (
       projectName: identity.projectName,
     },
     target,
-    vaultId,
-    vaultInstanceId: vault.getVaultInstanceId?.() || null,
-    vaultName,
+    ...httpVaultIdentity(bridge, vault),
   };
 };
 
@@ -160,7 +166,6 @@ export const httpCaptureTarget = (
  * Every Secret read resolves the target again so a resolution failure can
  * never be swallowed and answered with credentials from another collection.
  */
-
 export const httpReadSecrets = (
   vault: HttpVault,
   captured: CapturedTarget
@@ -187,7 +192,7 @@ export const httpReadSecret = (
 export const httpAssertFreshTarget = (
   vault: HttpVault,
   captured: CapturedTarget,
-  expectedSecrets?: Parameters<HttpServer["_assertFreshTarget"]>[2]
+  expectedSecrets?: Record<string, unknown>
 ) => {
   const current = vault.getEnvironmentTargetIdentity(captured.target);
   if (
@@ -240,7 +245,7 @@ export const httpLogCompletedRead = (
     "Secret read",
     captured.identity.projectName,
     keys,
-    { ...bridge._logTarget(captured), action: "read", outcome: "approved" }
+    { ...httpLogTarget(captured), action: "read", outcome: "approved" }
   );
 };
 
@@ -261,5 +266,5 @@ export const httpRequestBatchApproval = async (
     }
     return handler(request, signal);
   });
-  return await bridge._awaitWithAbort(approval, signal);
+  return await awaitWithAbort(approval, signal);
 };

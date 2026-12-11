@@ -18,7 +18,7 @@ const translate = (key: string, vars?: Record<string, unknown>) =>
   i18n.t(key, vars);
 export const useRendererTranslation = () => {
   useContext(TranslationReady);
-  return { locale: i18n.getLocale(), t: translate };
+  return { t: translate };
 };
 
 const applyThemeToDocument = (

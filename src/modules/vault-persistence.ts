@@ -1,13 +1,17 @@
 import VaultReconciliation = require("./vault-reconciliation");
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import CryptoUtil = require("./crypto");
 import {
   copyJsonData,
+  fingerprintFile,
   isObjectRecord,
   isString,
   requireVaultKey,
   sha256Hex,
+  syncDirectoryBestEffort,
+  writeFileDurably,
 } from "./vault-helpers";
 import { normalizeVaultDataValue } from "./vault-normalization";
 import type {
@@ -41,7 +45,6 @@ export interface VaultPersistenceHost {
   _setDiskHashFromCiphertext: (ciphertext: Buffer) => void;
   _installData: (data: VaultData) => void;
   _refreshSyncBaseline: () => void;
-  _normalizeData: () => void;
   _needsFormatMigration: boolean;
   _save: () => Promise<VaultReconcileExternalResult | undefined>;
   _atomicWriteData: (
@@ -88,16 +91,20 @@ export const isDiskStale = (vault: VaultPersistenceHost): boolean => {
   }
 };
 
-export const currentDiskFingerprint = (vault: VaultPersistenceHost): string => {
-  try {
-    return sha256Hex(fs.readFileSync(vault.vaultPath));
-  } catch (error) {
-    // SAFETY: Catch error is checked as an object record for ENOENT code before returning fallback.
-    const err = error as VaultBoundaryValue;
-    return isObjectRecord(err) && err.code === "ENOENT"
-      ? "missing"
-      : "unreadable";
+export const currentDiskFingerprint = (vault: VaultPersistenceHost): string =>
+  fingerprintFile(vault.vaultPath);
+
+// Merge an external disk change, failing when it needs an explicit decision.
+export const reconcileExternalChangeOrThrow = async (vault: {
+  reconcileExternalChange: VaultPersistenceHost["reconcileExternalChange"];
+}): Promise<VaultReconcileExternalResult> => {
+  const result = await vault.reconcileExternalChange({ origin: "save" });
+  if (result.status === "needs_resolution") {
+    const error = new Error("Vault reconciliation required");
+    error.code = "VAULT_RECONCILIATION_REQUIRED";
+    throw error;
   }
+  return result;
 };
 
 export const enqueuePersistenceOperation = <T>(
@@ -170,9 +177,7 @@ export const writeData = async (
   const expectedDiskFingerprint =
     options.expectedDiskFingerprint ?? vault._diskContentHash;
   try {
-    await fs.promises.writeFile(temporaryPath, encryptedData, {
-      mode: 0o600,
-    });
+    await writeFileDurably(temporaryPath, encryptedData);
     await fs.promises.chmod(temporaryPath, 0o600);
     if (
       vault.currentRevision !== startingRevision ||
@@ -196,6 +201,7 @@ export const writeData = async (
     } else {
       await fs.promises.rename(temporaryPath, vault.vaultPath);
     }
+    await syncDirectoryBestEffort(path.dirname(vault.vaultPath));
     vault._setDiskHashFromCiphertext(encryptedData);
     if (
       vault.currentRevision !== startingRevision ||
@@ -250,13 +256,7 @@ export const saveVault = async (
     return undefined;
   }
   if (vault._isDiskStale()) {
-    const result = await vault.reconcileExternalChange({ origin: "save" });
-    if (result.status === "needs_resolution") {
-      const error = new Error("Vault reconciliation required");
-      error.code = "VAULT_RECONCILIATION_REQUIRED";
-      throw error;
-    }
-    return result;
+    return reconcileExternalChangeOrThrow(vault);
   }
   try {
     await atomicWriteCurrent(vault);
@@ -267,13 +267,7 @@ export const saveVault = async (
     if (isObjectRecord(err) && err.code !== VAULT_EXTERNAL_CHANGE) {
       throw error;
     }
-    const result = await vault.reconcileExternalChange({ origin: "save" });
-    if (result.status === "needs_resolution") {
-      const reconciliationError = new Error("Vault reconciliation required");
-      reconciliationError.code = "VAULT_RECONCILIATION_REQUIRED";
-      throw reconciliationError;
-    }
-    return result;
+    return reconcileExternalChangeOrThrow(vault);
   }
 };
 
@@ -318,17 +312,8 @@ export const saveNow = async (
 export const tickPeriodicDiskSync = async (
   vault: VaultPersistenceHost
 ): Promise<PeriodicDiskSyncResult> => {
-  if (
-    vault.isLocked ||
-    vault._diskContentHash === null ||
-    vault._diskContentHash === undefined
-  ) {
-    return { didSync: false };
-  }
-  if (!vault._isDiskStale()) {
-    return { didSync: false };
-  }
-  if (vault._periodicSyncInProgress) {
+  // A locked Vault or one without a disk baseline is never stale.
+  if (!vault._isDiskStale() || vault._periodicSyncInProgress) {
     return { didSync: false };
   }
   vault._periodicSyncInProgress = true;
@@ -358,13 +343,14 @@ export const tickPeriodicDiskSync = async (
 export const prepareForClose = async (
   vault: VaultPersistenceHost
 ): Promise<PrepareForCloseResult> => {
-  vault._ensureUnlocked();
   if (vault.saveTimeout) {
     clearTimeout(vault.saveTimeout);
     vault.saveTimeout = null;
   }
   const revision = vault.currentRevision;
   try {
+    // Inside the try: legacy divergence must become a failed close status, not a throw.
+    vault._ensureUnlocked();
     if (!vault.isDirty() && !vault._isDiskStale()) {
       return { revision, status: "clean", vaultId: vault._vaultId };
     }

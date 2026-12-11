@@ -68,7 +68,6 @@ export interface ModalDialogProps {
   description?: React.ReactNode;
   descriptionId?: string;
   descriptionClassName?: string;
-  headerContent?: React.ReactNode;
   headerClassName?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -82,6 +81,8 @@ export interface ModalDialogProps {
   showCloseButton?: boolean;
   contentRef?: React.RefObject<HTMLDivElement | null>;
   ariaDescribedBy?: string;
+  /** Keeps the dialog open while a request it started is still running. */
+  closeDisabled?: boolean;
 }
 
 export const ModalDialog = ({
@@ -94,7 +95,6 @@ export const ModalDialog = ({
   description,
   descriptionId,
   descriptionClassName,
-  headerContent,
   headerClassName,
   bodyClassName,
   children,
@@ -108,6 +108,7 @@ export const ModalDialog = ({
   showCloseButton = false,
   contentRef,
   ariaDescribedBy,
+  closeDisabled = false,
 }: ModalDialogProps) => {
   const internalRef = useRef<HTMLDivElement>(null);
   const ref = contentRef ?? internalRef;
@@ -130,7 +131,7 @@ export const ModalDialog = ({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
+        if (!nextOpen && !closeDisabled) {
           onClose();
         }
       }}
@@ -185,9 +186,7 @@ export const ModalDialog = ({
           }
         }}
       >
-        {(title !== undefined ||
-          description !== undefined ||
-          headerContent !== undefined) && (
+        {(title !== undefined || description !== undefined) && (
           <DialogHeader
             className={cn("lk-form-dialog-header", headerClassName)}
           >
@@ -213,7 +212,6 @@ export const ModalDialog = ({
                 {description}
               </DialogDescription>
             )}
-            {headerContent}
           </DialogHeader>
         )}
         {bodyClassName ? (

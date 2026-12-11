@@ -802,7 +802,7 @@ test("an import concurrent with an in-flight save is included in the persisted V
     source: "text",
   });
 
-  const originalWriteFile = fs.promises.writeFile;
+  const originalOpen = fs.promises.open;
   let started!: () => void;
   // oxlint-disable-next-line promise/avoid-new -- The harness exposes explicit settlement to control lifecycle and callback timing.
   const writeStarted = new Promise<void>((resolve) => {
@@ -814,16 +814,16 @@ test("an import concurrent with an in-flight save is included in the persisted V
     release = resolve;
   });
   let pauseNextVaultWrite = true;
-  fs.promises.writeFile = async (...args) => {
+  fs.promises.open = async (...args) => {
     if (pauseNextVaultWrite && String(args[0]).includes("vault-v2.enc.")) {
       pauseNextVaultWrite = false;
       started();
       await writeGate;
     }
-    return originalWriteFile(...args);
+    return originalOpen(...args);
   };
   t.after(() => {
-    fs.promises.writeFile = originalWriteFile;
+    fs.promises.open = originalOpen;
   });
 
   const pendingSave = session.withActiveSession(({ activeVault }) =>
@@ -884,19 +884,19 @@ test("a queued commit revalidates session target, clear generation, and relevant
     .find(({ name }) => name === "secondary").id;
   const coordinator = new EnvTextImportCoordinator({ session });
 
-  const originalWriteFile = fs.promises.writeFile;
+  const originalOpen = fs.promises.open;
   const nextGate: EnvTextImportSaveGateState = { current: null };
-  fs.promises.writeFile = async (...args) => {
+  fs.promises.open = async (...args) => {
     if (nextGate.current && String(args[0]).includes("vault-v2.enc.")) {
       const gate = nextGate.current;
       nextGate.current = null;
       gate.started();
       await gate.block;
     }
-    return originalWriteFile(...args);
+    return originalOpen(...args);
   };
   t.after(() => {
-    fs.promises.writeFile = originalWriteFile;
+    fs.promises.open = originalOpen;
   });
   const pauseSave = async () => {
     let started!: () => void;
@@ -1108,52 +1108,4 @@ test("folder imports keep values in main, retain scanned bytes, isolate targets,
     scannedAgain.scan.files[0].id
   );
   assert.equal(cleared.success, false);
-});
-
-test("home folder handoff survives navigation once and rejects changed targets or a cleared session", async (t) => {
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "keyharbor-home-folder-")
-  );
-  t.after(() => fs.rmSync(directory, { force: true, recursive: true }));
-  const source = path.join(directory, "source");
-  fs.mkdirSync(source);
-  fs.writeFileSync(
-    path.join(source, ".env"),
-    "HOME_DROP_TOKEN=private-test-value\n"
-  );
-  const { session } = createRuntime(directory);
-  await session.open({
-    credential: PASSWORD,
-    method: "setup",
-    reason: "setup",
-  });
-  await session.withActiveSession(({ activeVault }) => {
-    activeVault.createProject("first");
-    activeVault.createProject("second");
-  });
-  const first = await defaultTarget(session, "first");
-  const second = await defaultTarget(session, "second");
-  const coordinator = new EnvTextImportCoordinator({ session });
-  const staged = await coordinator.stageFolder(first, source);
-  assert.equal(staged.success, true);
-  coordinator.clear({ preserveFolderHandoff: true });
-  const scan = await coordinator.resumeFolder(first);
-  assert.equal(scan.success, true);
-  assert.equal(scan.scan.files.length, 1);
-  assert.equal(JSON.stringify(scan).includes("private-test-value"), false);
-  const rejected0 = await coordinator.resumeFolder(first);
-  assert.equal(rejected0.success, false);
-  await coordinator.stageFolder(first, source);
-  const rejected1 = await coordinator.resumeFolder(second);
-  assert.equal(rejected1.success, false);
-  await coordinator.stageFolder(first, source);
-  coordinator.clear();
-  const rejected2 = await coordinator.resumeFolder(first);
-  assert.equal(rejected2.success, false);
-  await coordinator.stageFolder(first, source);
-  const now = Date.now();
-  t.mock.method(Date, "now", () => now + 120_001);
-  const rejected3 = await coordinator.resumeFolder(first);
-  assert.equal(rejected3.success, false);
-  await session.close({ reason: "manual" });
 });

@@ -3,8 +3,13 @@ const assert = require("node:assert/strict");
 
 const {
   isProcessAlive,
+  requestTimeoutFor,
   validateServerInfo,
 } = require("../cli/keyharbor-client");
+const {
+  APPROVAL_CLIENT_TIMEOUT_MS,
+  APPROVAL_TIMEOUT_MS,
+} = require("../src/modules/approval-timeouts");
 
 test("validateServerInfo accepts a complete loopback configuration", () => {
   assert.equal(
@@ -66,4 +71,18 @@ test("isProcessAlive accepts restricted process probes", () => {
 
 test("isProcessAlive rejects missing processes", () => {
   assert.equal(isProcessAlive(123, missingProbe), false);
+});
+
+test("approval actions wait longer than the desktop approval deadline", () => {
+  for (const action of [
+    "getSecret",
+    "getAllSecrets",
+    "setSecret",
+    "createProject",
+    "createAgentSession",
+  ]) {
+    assert.equal(requestTimeoutFor(action), APPROVAL_CLIENT_TIMEOUT_MS);
+  }
+  assert.ok(APPROVAL_CLIENT_TIMEOUT_MS > APPROVAL_TIMEOUT_MS);
+  assert.ok(requestTimeoutFor("status") < APPROVAL_TIMEOUT_MS);
 });

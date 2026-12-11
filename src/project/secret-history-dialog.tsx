@@ -1,8 +1,9 @@
 import { i18n } from "../renderer/i18n";
 import { Button } from "../renderer/ui/button";
+import { ModalCloseButton } from "../renderer/ui/modal-dialog";
 import type { SecretHistory } from "./bridge";
 import { ModalFrame, ModalTitle } from "./components";
-import { DialogCloseButton } from "./dialog-close-button";
+import { LoadingSpinner } from "./project-state";
 import { mask, relative } from "./secret-presentation";
 
 const t = (key: string, vars?: Record<string, unknown>) => i18n.t(key, vars);
@@ -10,7 +11,8 @@ interface SecretHistoryDialogProps {
   contextLabel: string;
   historyLoading: boolean;
   history: SecretHistory | null;
-  historyShown: Record<number, boolean>;
+  /** Revealed history rows mapped to the time they hide again. */
+  historyShown: Record<number, number>;
   actionBusy: boolean;
   restoreArmed: number | null;
   closeModal: () => void;
@@ -30,7 +32,7 @@ const SecretHistoryList = ({
   if (historyLoading) {
     return (
       <div className="flex items-center justify-center p-8">
-        <output className="border-primary size-6 animate-spin rounded-full border-2 border-t-transparent" />
+        <LoadingSpinner label={t("common.loading")} />
       </div>
     );
   }
@@ -151,7 +153,7 @@ export const SecretHistoryDialog = ({
       />
     </div>
     <div className="border-border flex justify-end gap-2 border-t pt-3">
-      <DialogCloseButton onClose={closeModal} label="common.close" />
+      <ModalCloseButton onClose={closeModal} label="common.close" />
     </div>
   </ModalFrame>
 );

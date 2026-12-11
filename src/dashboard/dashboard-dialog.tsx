@@ -54,6 +54,7 @@ export const DashboardDialog = ({
     <ModalDialog
       open
       onClose={onClose}
+      closeDisabled={actionBusy !== null}
       contentRef={dialogRef}
       title={dialogTitle}
       className="max-w-[440px]"
@@ -64,6 +65,7 @@ export const DashboardDialog = ({
             variant="secondary"
             type="button"
             className="dh-btn dh-btn-secondary"
+            disabled={actionBusy !== null}
             onClick={onClose}
           >
             {t("common.cancel")}

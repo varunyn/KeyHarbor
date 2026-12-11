@@ -1,7 +1,9 @@
+import { VAULT_PASSWORD_MIN_LENGTH } from "../modules/vault-password-policy";
 import type { VaultListEntry } from "../project/bridge";
 import { runWithCleanup as finalizeOperation } from "../renderer/async-operation";
 import { notificationManager } from "../renderer/notifications";
 import type { useConfirmation } from "../renderer/ui/confirmation";
+import { vaultErrorMessage } from "../renderer/vault-error-message";
 import { isBridgeSuccess } from "./dashboard-data";
 import { t } from "./dashboard-display";
 import type { useDashboardActions } from "./use-dashboard-actions";
@@ -194,6 +196,15 @@ export const useDashboardVaultActions = (
       }));
       return;
     }
+    if (form.password.length < VAULT_PASSWORD_MIN_LENGTH) {
+      setForm((current) => ({
+        ...current,
+        error: t("vault.notifications.passwordTooShort", {
+          count: VAULT_PASSWORD_MIN_LENGTH,
+        }),
+      }));
+      return;
+    }
     if (form.password !== form.passwordConfirm) {
       setForm((current) => ({
         ...current,
@@ -209,7 +220,10 @@ export const useDashboardVaultActions = (
         if (!isBridgeSuccess(result)) {
           setForm((current) => ({
             ...current,
-            error: result.error || t("vault.notifications.failedToCreate"),
+            error: vaultErrorMessage(
+              result,
+              t("vault.notifications.failedToCreate")
+            ),
           }));
           return;
         }
@@ -261,7 +275,10 @@ export const useDashboardVaultActions = (
         if (!isBridgeSuccess(result)) {
           setForm((current) => ({
             ...current,
-            error: result.error || t("vault.notifications.failedToImport"),
+            error: vaultErrorMessage(
+              result,
+              t("vault.notifications.failedToImport")
+            ),
           }));
           return;
         }
@@ -297,7 +314,10 @@ export const useDashboardVaultActions = (
         if (!isBridgeSuccess(result)) {
           setForm((current) => ({
             ...current,
-            error: result.error || t("vault.notifications.failedToRename"),
+            error: vaultErrorMessage(
+              result,
+              t("vault.notifications.failedToRename")
+            ),
           }));
           return;
         }

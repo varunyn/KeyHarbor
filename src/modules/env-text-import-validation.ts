@@ -4,13 +4,11 @@ import type {
   ImportDecisionsInput,
   ImportOccurrence,
   ImportTargetInput,
-  ImportTargetSelector,
-  ValidImportInput,
 } from "./env-text-import-types";
+import type { ReviewInput, ReviewTargetSelector } from "./review-contracts";
+import { SECRET_KEY_PATTERN } from "./secret-creation";
 
-export const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
-
-export const ACTIONS = new Set(["add", "replace", "skip"]);
+const ACTIONS = new Set(["add", "replace", "skip"]);
 
 export const isStringValue = (value: BoundaryValue): value is string =>
   typeof value === "string";
@@ -27,13 +25,11 @@ export const isRecordValue = (
 export const validProjectName = (name: BoundaryValue): name is string =>
   isStringValue(name) && name.trim().length > 0 && name.length <= 256;
 
+/** Review selectors name an Environment by ID only; a display name is never a selector. */
 export const validTarget = (
   target: ImportTargetInput
-): target is ImportTargetSelector => {
-  if (!isRecordValue(target) || Array.isArray(target)) {
-    return false;
-  }
-  if (Object.hasOwn(target, "environmentName")) {
+): target is ReviewTargetSelector => {
+  if (!isRecordValue(target) || Object.hasOwn(target, "environmentName")) {
     return false;
   }
   const { projectName, environmentId } = target;
@@ -48,12 +44,14 @@ export const validChoice = (
   key: BoundaryValue,
   occurrenceId: BoundaryValue
 ): key is string =>
-  isStringValue(key) && KEY_PATTERN.test(key) && isStringValue(occurrenceId);
+  isStringValue(key) &&
+  SECRET_KEY_PATTERN.test(key) &&
+  isStringValue(occurrenceId);
 
 export const validFilePath = (filePath: BoundaryValue): filePath is string =>
   isStringValue(filePath) && filePath.length > 0;
 
-export const validInput = (input: BoundaryValue): input is ValidImportInput => {
+export const validInput = (input: BoundaryValue): input is ReviewInput => {
   if (!isRecordValue(input)) {
     return false;
   }
@@ -80,19 +78,11 @@ export const validateDecisions = (
       return null;
     }
     const { key, action, occurrenceId } = decision;
-    if (
-      !isStringValue(key) ||
-      !KEY_PATTERN.test(key) ||
-      !entries.has(key) ||
-      seen.has(key)
-    ) {
+    const occurrences = isStringValue(key) ? entries.get(key) : undefined;
+    if (!isStringValue(key) || !occurrences || seen.has(key)) {
       return null;
     }
     if (!isDecisionAction(action)) {
-      return null;
-    }
-    const occurrences = entries.get(key);
-    if (!occurrences) {
       return null;
     }
     if (
@@ -105,13 +95,12 @@ export const validateDecisions = (
         occurrenceId: null,
       });
     } else {
+      // Occurrence IDs are non-empty random handles, so a match also proves a
+      // duplicate key names exactly one chosen occurrence.
       if (
         !isStringValue(occurrenceId) ||
         !occurrences.some(({ id }) => id === occurrenceId)
       ) {
-        return null;
-      }
-      if (occurrences.length > 1 && action !== "skip" && !occurrenceId) {
         return null;
       }
       normalized.push({

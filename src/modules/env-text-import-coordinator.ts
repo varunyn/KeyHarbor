@@ -11,10 +11,12 @@ import type {
   ImportHandleInput,
   ImportPreviewResult,
   ImportTargetInput,
-  ReviewTarget as ReviewTargetType,
 } from "./env-text-import-types";
 import { isFunctionValue, isStringValue } from "./env-text-import-validation";
-import type { ReviewSession } from "./review-contracts";
+import type {
+  ReviewSession,
+  ReviewTarget as ReviewTargetType,
+} from "./review-contracts";
 
 // Class and type-only namespace intentionally share the exported name.
 // eslint-disable-next-line no-redeclare
@@ -53,21 +55,12 @@ class EnvTextImportCoordinator {
     return this._folders.discoverFolder(directory);
   }
 
-  stageFolderChoice(target: ImportTargetInput, choiceId: ImportHandleInput) {
-    return this._folders.stageChoice(target, choiceId);
-  }
-
   stageFolderChoices(selections: BoundaryValue) {
     return this._folders.stageChoices(selections);
   }
 
   nextFolder(scanId: ImportHandleInput) {
     return this._folders.nextFolder(scanId);
-  }
-
-  stageFolder(target: ImportTargetInput, directory: string) {
-    this._folders.queue = [];
-    return this._folders.stageFolder(target, directory);
   }
 
   resumeFolder(target: ImportTargetInput) {

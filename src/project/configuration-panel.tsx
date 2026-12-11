@@ -3,7 +3,7 @@ import { Button } from "../renderer/ui/button";
 import type { ConfigurationResult } from "./bridge";
 import { Icon } from "./icon";
 
-type ConfigurationChecklist = Extract<
+export type ConfigurationChecklist = Extract<
   ConfigurationResult,
   { success: true; configured: true }
 >;

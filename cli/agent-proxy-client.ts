@@ -5,6 +5,7 @@ import net from "node:net";
 import tls from "node:tls";
 
 import { AGENT_REQUEST_TIMEOUT_MS } from "../src/modules/agent-proxy-timeouts.js";
+import { isRecord } from "./is-record.js";
 
 export interface AgentSession {
   sessionId: string;
@@ -36,9 +37,6 @@ type ActionClient = (
   action: string,
   data: Record<string, unknown>
 ) => Promise<unknown>;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
-
 const isAgentSession = (value: unknown): value is AgentSession =>
   isRecord(value) &&
   typeof value.sessionId === "string" &&
@@ -50,19 +48,26 @@ const isAgentSession = (value: unknown): value is AgentSession =>
   typeof value.environmentName === "string" &&
   typeof value.projectName === "string";
 
+/** A failed desktop response carries a user-facing reason worth surfacing. */
+const hasErrorMessage = (value: unknown): value is { error: string } =>
+  isRecord(value) && typeof value.error === "string" && value.error !== "";
+
 export const createAgentSession = async (
   client: ActionClient,
   request: AgentSessionRequest
 ): Promise<AgentSession> => {
   const result = await client("createAgentSession", { ...request });
-  if (!isRecord(result) || !result.success || !isRecord(result.data)) {
-    throw new Error("KeyHarbor could not create an approved agent session.");
+  if (!isRecord(result) || result.success !== true) {
+    throw new Error(
+      hasErrorMessage(result)
+        ? result.error
+        : "KeyHarbor could not create an approved agent session."
+    );
   }
-  const { data } = result;
-  if (!isAgentSession(data)) {
+  if (!isAgentSession(result.data)) {
     throw new TypeError("KeyHarbor returned an invalid agent session.");
   }
-  return data;
+  return result.data;
 };
 
 export const closeAgentSession = async (
@@ -165,11 +170,15 @@ const validateMethod = (method: string): string => {
   return method.toUpperCase();
 };
 
-export const getAgentRequestPathname = (originText: string, path: string) => {
+/** Parses an approved-origin argument; throws unless it is a bare HTTPS origin. */
+export const parseAgentOrigin = (originText: string): URL => {
   const origin = new URL(originText);
   validateOrigin(origin);
-  return validatePath(origin, path).pathname;
+  return origin;
 };
+
+export const getAgentRequestPathname = (originText: string, path: string) =>
+  validatePath(parseAgentOrigin(originText), path).pathname;
 
 // eslint-disable-next-line complexity -- This function owns one bounded, one-shot proxy request lifecycle.
 export const requestThroughAgentProxy = async (
@@ -182,14 +191,13 @@ export const requestThroughAgentProxy = async (
   if (Buffer.byteLength(request.body ?? "", "utf-8") > 256 * 1024) {
     throw new Error("Request body exceeds 256 KiB.");
   }
-  const origin = new URL(request.origin);
-  validateOrigin(origin);
+  const origin = parseAgentOrigin(request.origin);
   const requestUrl = validatePath(origin, request.path);
   const method = validateMethod(request.method);
   const proxy = new URL(request.proxyUrl);
   if (
     proxy.protocol !== "http:" ||
-    !["127.0.0.1", "::1", "localhost"].includes(proxy.hostname) ||
+    !["127.0.0.1", "localhost"].includes(proxy.hostname) ||
     !proxy.port ||
     !proxy.username
   ) {
@@ -229,7 +237,6 @@ export const requestThroughAgentProxy = async (
 
     agent = new https.Agent({ keepAlive: false, maxSockets: 1 });
     agent.createConnection = () => secure as tls.TLSSocket;
-    // eslint-disable-next-line promise/avoid-new -- Node's HTTP event API needs one result promise.
     // eslint-disable-next-line promise/avoid-new -- Node's HTTP event API needs one result promise.
     const response = await new Promise<{
       status: number;

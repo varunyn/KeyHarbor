@@ -97,10 +97,6 @@ export class FolderImportFlows {
     }
   }
 
-  stageChoice(target: ImportTargetInput, choiceId: ImportHandleInput) {
-    return this.stageChoices([{ choiceId, target }]);
-  }
-
   async stageChoices(selections: BoundaryValue) {
     const state = this._state;
     state.folderHandoff = null;

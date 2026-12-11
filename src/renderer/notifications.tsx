@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { i18n } from "./i18n";
+
 interface Notice {
   message: string;
   detail?: string;
@@ -77,7 +79,7 @@ export const NotificationViewport = ({ children }: { children: ReactNode }) => {
             <button
               className="message-close"
               type="button"
-              aria-label="Close"
+              aria-label={i18n.t("common.close")}
               onClick={() => {
                 if (timeout.current) {
                   window.clearTimeout(timeout.current);

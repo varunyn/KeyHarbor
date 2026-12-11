@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 
 import type {
   AgentProxyApprovalRequest,
@@ -8,7 +9,6 @@ import type {
   AgentProxySessionInfo,
   AgentProxyTargetIdentity,
 } from "./agent-proxy-contracts";
-import { AGENT_APPROVAL_TIMEOUT_MS } from "./agent-proxy-timeouts";
 
 const MAX_LINE = 2 * 1024 * 1024;
 const MAX_SESSIONS = 8;
@@ -18,6 +18,17 @@ const DEFAULT_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const DEFAULT_PATHS = ["/"];
 const TOKEN_PATTERN = /^[A-Za-z0-9._~+/-]+=*$/u;
 const HEADER_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
+const FORBIDDEN_HEADERS = new Set([
+  "connection",
+  "host",
+  "keep-alive",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
 const safeString = (value: unknown, label: string, maximum = 256): string => {
   if (
     typeof value !== "string" ||
@@ -69,6 +80,7 @@ interface SessionRecord {
   authPrefix: string;
   pending: Map<string, PendingRequest>;
   buffer: string;
+  decoder: StringDecoder;
   ready?: (value: { port: number; caCertificate: string }) => void;
   readyReject?: (error: Error) => void;
   closed: boolean;
@@ -269,7 +281,10 @@ class AgentProxyCoordinator {
   }
 
   // eslint-disable-next-line complexity -- This method validates user scope, obtains connection approval, and starts the scoped helper.
-  async createSession(data: unknown): Promise<AgentProxySessionInfo> {
+  async createSession(
+    data: unknown,
+    requestSignal: AbortSignal | null = null
+  ): Promise<AgentProxySessionInfo> {
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       throw new TypeError("Session data is required");
     }
@@ -322,19 +337,7 @@ class AgentProxyCoordinator {
     if (!HEADER_PATTERN.test(authHeader)) {
       throw new TypeError("Authentication header is invalid");
     }
-    if (
-      [
-        "connection",
-        "host",
-        "keep-alive",
-        "proxy-authorization",
-        "proxy-connection",
-        "te",
-        "trailer",
-        "transfer-encoding",
-        "upgrade",
-      ].includes(authHeader.toLowerCase())
-    ) {
+    if (FORBIDDEN_HEADERS.has(authHeader.toLowerCase())) {
       throw new TypeError("Authentication header is not permitted");
     }
     const authPrefix =
@@ -389,7 +392,14 @@ class AgentProxyCoordinator {
           ...(allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
           ...(upstreamCaCertificate ? { customTrust: true } : {}),
         };
-        const decision = await this.approve(request, context.signal);
+        // A disconnected HTTP client cancels its pending connection approval.
+        const signal = requestSignal
+          ? AbortSignal.any([context.signal, requestSignal])
+          : context.signal;
+        const decision = await this.approve(request, signal);
+        if (signal.aborted) {
+          throw abortError();
+        }
         if (!decision.approved) {
           this.options.logAccess?.({
             action: "connect",
@@ -463,6 +473,7 @@ class AgentProxyCoordinator {
       child,
       closed: false,
       controller: new AbortController(),
+      decoder: new StringDecoder("utf-8"),
       environmentId: target.target.environmentId,
       environmentName: target.identity.environmentName,
       expiresAt: Date.now() + ttl * 1000,
@@ -577,6 +588,8 @@ class AgentProxyCoordinator {
       this.onData(record, chunk)
     );
     record.child.on("error", () => this.close(record.id));
+    // EPIPE from a missing or crashed helper must end the session, not the app.
+    record.child.stdin?.on("error", () => this.close(record.id));
     record.child.on("exit", () => this.close(record.id));
   }
 
@@ -584,7 +597,8 @@ class AgentProxyCoordinator {
     if (record.closed) {
       return;
     }
-    record.buffer += chunk.toString("utf-8");
+    // Keep multi-byte characters intact when they span stdout chunks.
+    record.buffer += record.decoder.write(chunk);
     if (
       Buffer.byteLength(record.buffer, "utf-8") > MAX_LINE &&
       !record.buffer.includes("\n")
@@ -696,18 +710,7 @@ class AgentProxyCoordinator {
         }
         const headers = this.validateHeaders(message.headers);
         const authHeaderName = record.authHeader.toLowerCase();
-        const forbiddenHeaders = new Set([
-          "connection",
-          "host",
-          "keep-alive",
-          "proxy-authorization",
-          "proxy-connection",
-          "te",
-          "trailer",
-          "transfer-encoding",
-          "upgrade",
-        ]);
-        if (Object.keys(headers).some((name) => forbiddenHeaders.has(name))) {
+        if (Object.keys(headers).some((name) => FORBIDDEN_HEADERS.has(name))) {
           throw new Error("Request contains a forbidden authentication header");
         }
         if (
@@ -903,25 +906,13 @@ class AgentProxyCoordinator {
     if (parentSignal.aborted) {
       abort();
     }
-    let timer: NodeJS.Timeout | undefined;
-    // eslint-disable-next-line promise/avoid-new -- Approval must stop after a bounded wait and cancel its UI request.
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new Error("Approval timed out"));
-      }, AGENT_APPROVAL_TIMEOUT_MS);
-      timer.unref();
-    });
+    // The desktop approval owns the deadline and auto-denies when it expires.
     try {
       return await Promise.race([
         this.options.approve(request, controller.signal),
-        timeout,
         aborted,
       ]);
     } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
       parentSignal.removeEventListener("abort", abort);
     }
   }

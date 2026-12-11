@@ -1,4 +1,17 @@
 import type HttpServer = require("./http-server");
+import {
+  httpActionCreateProject,
+  httpActionCreateSecret,
+  httpActionGetAllSecrets,
+  httpActionGetBatchSecrets,
+  httpActionGetSecret,
+  httpActionListEnvironments,
+  httpActionListProjects,
+  httpActionListSecretKeys,
+  httpActionSetBatchSecrets,
+  httpActionSetSecret,
+} from "./http-server-actions";
+import { httpPublicError, httpThrowIfAborted } from "./http-server-approval";
 import type {
   ActionData,
   HttpActionResponse,
@@ -9,21 +22,37 @@ import type {
 const { version: APP_VERSION } = require("../../package.json");
 
 const ENVIRONMENT_PROTOCOL_VERSION = 1;
-const SENSITIVE_ACTIONS = new Set<string>([
-  "listProjects",
-  "listEnvironments",
-  "listSecretKeys",
-  "getAllSecrets",
-  "getBatchSecrets",
-  "getSecret",
-  "setSecret",
-  "createSecret",
-  "createProject",
-  "setBatchSecrets",
+type VaultAction = (
+  bridge: HttpServer,
+  safeData: ActionData,
+  vault: HttpVault,
+  signal: AbortSignal | null
+) => HttpActionResponse | Promise<HttpActionResponse>;
+const VAULT_ACTIONS = new Map<string, VaultAction>([
+  ["listProjects", httpActionListProjects],
+  ["listEnvironments", httpActionListEnvironments],
+  ["listSecretKeys", httpActionListSecretKeys],
+  ["getAllSecrets", httpActionGetAllSecrets],
+  ["getBatchSecrets", httpActionGetBatchSecrets],
+  ["getSecret", httpActionGetSecret],
+  ["setSecret", httpActionSetSecret],
+  ["createSecret", httpActionCreateSecret],
+  ["createProject", httpActionCreateProject],
+  ["setBatchSecrets", httpActionSetBatchSecrets],
+]);
+const SESSION_ACTIONS = new Set<string>([
   "listVaults",
   "createAgentSession",
   "closeAgentSession",
 ]);
+
+const getSessionState = (bridge: HttpServer) => {
+  try {
+    return bridge.vaultSession?.snapshot()?.state || "locked";
+  } catch {
+    return "locked";
+  }
+};
 
 export const httpGetVault = async (
   sessionContext: HttpSessionContext,
@@ -44,21 +73,24 @@ export const httpGetVault = async (
 
 export const httpHandleAction = async (
   bridge: HttpServer,
-  action: Parameters<HttpServer["handleAction"]>[0],
-  data: Parameters<HttpServer["handleAction"]>[1],
+  action: unknown,
+  data: unknown,
   requestSignal: AbortSignal | null
 ): Promise<HttpActionResponse> => {
   if (action === "status") {
     return {
       data: {
         environmentProtocolVersion: ENVIRONMENT_PROTOCOL_VERSION,
-        isUnlocked: bridge._getSessionState() === "active",
+        isUnlocked: getSessionState(bridge) === "active",
         version: APP_VERSION,
       },
       success: true,
     };
   }
-  if (typeof action !== "string" || !SENSITIVE_ACTIONS.has(action)) {
+  if (
+    typeof action !== "string" ||
+    !(VAULT_ACTIONS.has(action) || SESSION_ACTIONS.has(action))
+  ) {
     return { error: "Unknown action", success: false };
   }
   try {
@@ -78,7 +110,7 @@ export const httpHandleAction = async (
       }
       if (action === "createAgentSession") {
         return {
-          data: await bridge.agentProxy.createSession(safeData),
+          data: await bridge.agentProxy.createSession(safeData, requestSignal),
           success: true,
         };
       }
@@ -95,7 +127,7 @@ export const httpHandleAction = async (
           requestSignal && sessionSignal
             ? AbortSignal.any([requestSignal, sessionSignal])
             : (requestSignal ?? sessionSignal);
-        bridge._throwIfAborted(signal);
+        httpThrowIfAborted(signal);
         if (action === "listVaults") {
           const list = sessionContext?.vaults?.list;
           if (typeof list === "function") {
@@ -109,26 +141,22 @@ export const httpHandleAction = async (
           }
           throw new Error("Vault list is unavailable");
         }
-        const vault = await bridge._getVault(
+        const vault = await httpGetVault(
           sessionContext,
           typeof safeData.vaultName === "string" ? safeData.vaultName : null
         );
-        bridge._throwIfAborted(signal);
+        httpThrowIfAborted(signal);
         if (!vault) {
           return { error: "Vault is locked", success: false };
         }
-        return await bridge._handleVaultAction(action, safeData, vault, signal);
+        const handler = VAULT_ACTIONS.get(action);
+        if (!handler) {
+          return { error: "Unknown action", success: false };
+        }
+        return await handler(bridge, safeData, vault, signal);
       }
     );
   } catch (error) {
-    return bridge._publicError(error);
-  }
-};
-
-export const httpGetSessionState = (bridge: HttpServer) => {
-  try {
-    return bridge.vaultSession?.snapshot()?.state || "locked";
-  } catch {
-    return "locked";
+    return httpPublicError(error);
   }
 };

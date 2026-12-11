@@ -2,25 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 
 import CryptoUtil = require("./crypto");
+import { copyJsonData, fingerprintFile, sha256Hex } from "./vault-helpers.js";
 import {
   ensureSystemVaultInstance,
   finishUnlock,
   sealAllVaults,
 } from "./vault-manager-activation.js";
 import {
-  currentConfigHash,
   defaultVaultsConfig,
-  fingerprintPath,
   loadVaultsConfig,
   markConfigDirty,
   normalizeRecoveredVaultsConfig,
   saveConfig,
 } from "./vault-manager-config.js";
-import {
-  copyJsonData,
-  hashBytes,
-  SYSTEM_VAULT_ID,
-} from "./vault-manager-helpers.js";
+import { SYSTEM_VAULT_ID } from "./vault-manager-helpers.js";
 import { getVaultList } from "./vault-manager-registry.js";
 import type {
   RecoveryHeader,
@@ -28,7 +23,6 @@ import type {
   VaultManagerHost,
 } from "./vault-manager-types.js";
 import type { WriteCapsuleRequest } from "./vault-recovery-store-types.js";
-import type { RecoverySnapshot } from "./vault-types.js";
 
 const collectPendingRecovery = (
   manager: VaultManagerHost,
@@ -98,8 +92,8 @@ const openSystemFromRecovery = async (
   // Preserve field order in existing serialized, fingerprinted, or encrypted records.
   // eslint-disable-next-line sort-keys
   let legacyRecoveryFingerprint = {
-    vault: fingerprintPath(path.join(manager.keyharborDir, "vault.enc")),
-    salt: fingerprintPath(path.join(manager.keyharborDir, "salt.txt")),
+    vault: fingerprintFile(path.join(manager.keyharborDir, "vault.enc")),
+    salt: fingerprintFile(path.join(manager.keyharborDir, "salt.txt")),
   };
   let candidateKey;
   try {
@@ -131,7 +125,7 @@ const openSystemFromRecovery = async (
       if (saltPath === path.join(manager.keyharborDir, "salt.txt")) {
         legacyRecoveryFingerprint = {
           ...legacyRecoveryFingerprint,
-          salt: hashBytes(Buffer.from(saltText)),
+          salt: sha256Hex(Buffer.from(saltText)),
         };
       }
       candidateKey = CryptoUtil.deriveKey(
@@ -216,7 +210,7 @@ const getRecoveryRecord = (
         config: copyJsonData(manager.vaultsConfig),
         currentRevision: manager.configCurrentRevision,
         persistedRevision: manager.configPersistedRevision,
-        diskFingerprint: currentConfigHash(manager.configPath),
+        diskFingerprint: fingerprintFile(manager.configPath),
       },
     };
   }
@@ -240,6 +234,33 @@ const getRecoveryRecord = (
     generation,
     payload: vault.createRecoverySnapshot(),
   };
+};
+
+// Reopens secondary Vaults under a recovered configuration and seals every instance it
+// replaces or that the configuration no longer registers, so no stale key stays in memory.
+const reopenVaultsForRecoveredConfig = async (
+  manager: VaultManagerHost
+): Promise<void> => {
+  const previous = new Map(manager.vaults);
+  await finishUnlock(manager);
+  const registered = new Set(
+    manager.vaultsConfig.otherVaults.map((entry) => entry.id)
+  );
+  for (const [vaultId, vault] of previous) {
+    if (vaultId === SYSTEM_VAULT_ID) {
+      continue;
+    }
+    const current = manager.vaults.get(vaultId);
+    if (current === vault && registered.has(vaultId)) {
+      continue;
+    }
+    if (current === vault) {
+      manager.vaults.delete(vaultId);
+    }
+    if (!vault.isLocked) {
+      vault.seal();
+    }
+  }
 };
 
 const resolveRecovery = async (
@@ -281,7 +302,7 @@ const resolveRecovery = async (
       );
       markConfigDirty(manager);
       saveConfig(manager);
-      await finishUnlock(manager);
+      await reopenVaultsForRecoveredConfig(manager);
     }
     recoveryStore.deleteCapsule(capsuleId);
     return {
@@ -301,8 +322,14 @@ const resolveRecovery = async (
     throw new Error("Recovery Vault is unavailable");
   }
   if (decision === "keep_recovered") {
-    const record = recoveryStore.readCapsule(capsuleId, vault.key || key);
-    vault.loadRecoverySnapshot(record.payload, vault.key || key);
+    // A capsule is only ever opened with its own Vault's key; never substitute another.
+    if (vault.isLocked || !vault.key) {
+      const error = new Error("Recovery Vault is locked");
+      error.code = "VAULT_RECOVERY_UNAVAILABLE";
+      throw error;
+    }
+    const record = recoveryStore.readCapsule(capsuleId, vault.key);
+    vault.loadRecoverySnapshot(record.payload, vault.key);
     await vault.approveRecoveredLegacySource();
     await vault.saveNow();
   }
@@ -316,13 +343,6 @@ const resolveRecovery = async (
     })),
   };
 };
-
-const createRecoverySnapshots = (
-  manager: VaultManagerHost
-): RecoverySnapshot[] =>
-  [...manager.vaults.values()]
-    .filter((vault) => !vault.isLocked)
-    .map((vault) => vault.createRecoverySnapshot());
 
 // Keep the async API: synchronous validation failures must remain rejected promises.
 // eslint-disable-next-line require-await
@@ -375,7 +395,6 @@ const destroySession = async (
 
 export {
   collectPendingRecovery,
-  createRecoverySnapshots,
   destroySession,
   getRecoveryRecord,
   openSystemFromRecovery,

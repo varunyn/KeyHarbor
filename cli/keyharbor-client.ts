@@ -3,9 +3,9 @@ import http from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { AGENT_CONNECTION_TIMEOUT_MS } from "../src/modules/agent-proxy-timeouts.js";
 import { getAppDataPath } from "../src/modules/app-data-path.js";
-import { SECRET_CREATION_TIMEOUT_MS } from "../src/modules/secret-creation.js";
+import { APPROVAL_CLIENT_TIMEOUT_MS } from "../src/modules/approval-timeouts.js";
+import { isRecord } from "./is-record.js";
 
 /** Environment protocol version required for explicit Environment requests. */
 const REQUIRED_ENVIRONMENT_PROTOCOL_VERSION = 1;
@@ -13,10 +13,19 @@ const REQUIRED_ENVIRONMENT_PROTOCOL_VERSION = 1;
 const KEYHARBOR_DIR = getAppDataPath();
 const SERVER_INFO_PATH = path.join(KEYHARBOR_DIR, "server-info.json");
 const REQUEST_TIMEOUT_MS = 30_000;
-const APPROVAL_TIMEOUTS = new Map([
-  ["createAgentSession", AGENT_CONNECTION_TIMEOUT_MS],
-  ["createSecret", SECRET_CREATION_TIMEOUT_MS + 15_000],
+/** Actions that never wait on a desktop approval; every other action may. */
+const NON_APPROVAL_ACTIONS = new Set([
+  "closeAgentSession",
+  "listEnvironments",
+  "listProjects",
+  "listVaults",
+  "status",
 ]);
+/** Approval actions outlast the desktop deadline so KeyHarbor ends the wait. */
+const requestTimeoutFor = (action: string): number =>
+  NON_APPROVAL_ACTIONS.has(action)
+    ? REQUEST_TIMEOUT_MS
+    : APPROVAL_CLIENT_TIMEOUT_MS;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
 interface ServerInfo {
@@ -34,9 +43,6 @@ type ResponseCallback = (
   error: Error | null,
   response?: ActionResponse
 ) => void;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 const validateServerInfo = (info: unknown): info is ServerInfo =>
   isRecord(info) &&
@@ -98,9 +104,6 @@ const getServerInfo = (): ServerInfo | null => {
     return null;
   }
 };
-
-const isElectronAppRunning = (): Promise<boolean> =>
-  Promise.resolve(getServerInfo() !== null);
 
 const postRequestWithCallback = (
   serverInfo: ServerInfo,
@@ -172,7 +175,7 @@ const postRequestWithCallback = (
   req.on("error", (error) => {
     complete(new Error(`Could not connect to KeyHarbor: ${error.message}`));
   });
-  req.setTimeout(APPROVAL_TIMEOUTS.get(action) ?? REQUEST_TIMEOUT_MS, () => {
+  req.setTimeout(requestTimeoutFor(action), () => {
     req.destroy(new Error("KeyHarbor request timed out"));
   });
   req.end(requestData);
@@ -235,11 +238,8 @@ const sendRequest = async (
 
 const client = {
   KEYHARBOR_DIR,
-  REQUIRED_ENVIRONMENT_PROTOCOL_VERSION,
-  SERVER_INFO_PATH,
-  getServerInfo,
-  isElectronAppRunning,
   isProcessAlive,
+  requestTimeoutFor,
   sendRequest,
   validateServerInfo,
 };

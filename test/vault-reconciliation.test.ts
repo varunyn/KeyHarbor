@@ -704,10 +704,11 @@ test("an external write during the atomic-save window is preserved", async (t) =
   stopAutoSave(vault);
 
   const externalBytes = Buffer.from("external-write-during-save");
-  const originalWriteFile = fs.promises.writeFile;
+  const originalChmod = fs.promises.chmod;
   let injected = false;
-  fs.promises.writeFile = async function writeFile(file, ...args) {
-    const result = await originalWriteFile.call(this, file, ...args);
+  // The staged file is complete once its permissions are set, just before replacement.
+  fs.promises.chmod = async function chmod(file, ...args) {
+    const result = await originalChmod.call(this, file, ...args);
     if (
       !injected &&
       String(file).startsWith(`${vault.vaultPath}.`) &&
@@ -724,7 +725,7 @@ test("an external write during the atomic-save window is preserved", async (t) =
       code: "VAULT_RECONCILIATION_REQUIRED",
     });
   } finally {
-    fs.promises.writeFile = originalWriteFile;
+    fs.promises.chmod = originalChmod;
   }
 
   assert.equal(injected, true);
@@ -736,26 +737,18 @@ test("password-change failure restores the original decryptable vault", async (t
   await seedProject(vault);
   const previousVaultBytes = fs.readFileSync(vault.vaultPath);
   const previousSalt = fs.readFileSync(vault.saltPath);
-  const originalWriteFile = fs.promises.writeFile;
-  // oxlint-disable-next-line eslint/require-await -- Keep this mock asynchronous so synchronous failures remain promise rejections.
-  fs.promises.writeFile = async function writeFile(file, ...args) {
-    if (
-      String(file).startsWith(`${vault.saltPath}.`) &&
-      String(file).endsWith(".tmp")
-    ) {
-      throw new Error("injected salt write failure");
+  const { renameSync } = fs;
+  t.mock.method(fs, "renameSync", (source, target) => {
+    if (target === vault.saltPath && String(source).endsWith(".next")) {
+      throw new Error("injected salt replace failure");
     }
-    return originalWriteFile.call(this, file, ...args);
-  };
-
-  try {
-    await assert.rejects(
-      vault.changePassword(PASSWORD, "replacement-password"),
-      /injected salt write failure/u
-    );
-  } finally {
-    fs.promises.writeFile = originalWriteFile;
-  }
+    return renameSync(source, target);
+  });
+  await assert.rejects(
+    vault.changePassword(PASSWORD, "replacement-password"),
+    /injected salt replace failure/u
+  );
+  t.mock.restoreAll();
 
   assert.deepEqual(fs.readFileSync(vault.vaultPath), previousVaultBytes);
   assert.deepEqual(fs.readFileSync(vault.saltPath), previousSalt);

@@ -1,5 +1,6 @@
 import {
   deleteRecordKey,
+  getOwn,
   isObjectRecord,
   isString,
   readStringOrNull,
@@ -26,7 +27,7 @@ export const toggleProjectFavorite = (
 ): boolean => {
   vault._ensureUnlocked();
 
-  if (!vault.data.projects[projectName]) {
+  if (!getOwn(vault.data.projects, projectName)) {
     throw new Error(`Project '${projectName}' does not exist`);
   }
 
@@ -55,7 +56,7 @@ export const toggleSecretFavorite = (
 ): boolean => {
   vault._ensureUnlocked();
   const { environment, target } = vault._environmentForSelector(selector);
-  if (environment.secrets[secretKey] === undefined) {
+  if (getOwn(environment.secrets, secretKey) === undefined) {
     throw new Error(
       `Secret '${secretKey}' does not exist in the selected Environment`
     );

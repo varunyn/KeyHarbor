@@ -22,11 +22,6 @@ import type {
 
 export const VAULT_FORMAT_VERSION = 2;
 
-export interface VaultNormalizationHost {
-  data: VaultData;
-  _needsFormatMigration: boolean;
-}
-
 export interface NormalizedVaultData {
   data: VaultData;
   needsFormatMigration: boolean;
@@ -440,12 +435,4 @@ export const normalizeVaultDataValue = (
     legacy
   );
   return { data, needsFormatMigration: legacy };
-};
-
-export const normalizeVaultData = (vault: VaultNormalizationHost): void => {
-  const normalized = normalizeVaultDataValue(vault.data);
-  vault.data = normalized.data;
-  if (normalized.needsFormatMigration) {
-    vault._needsFormatMigration = true;
-  }
 };

@@ -176,7 +176,12 @@ keyharbor run --project=myapp --env=dev -- npm run dev
 
 # Omitting --env defaults to the project's designated default environment
 keyharbor run --project=myapp -- docker compose up
+
+# Arguments after -- are passed verbatim, not through a shell; wrap pipes or redirects
+keyharbor run --project=myapp -- sh -c 'npm test | tee test.log'
 ```
+
+`run` prints its status lines to stderr, so the child's stdout can be piped unchanged. KeyHarbor options must appear before `--`; unknown options, and `--vault` or `--env` on commands that do not use them, are rejected.
 
 ---
 

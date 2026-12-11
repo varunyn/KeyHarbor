@@ -4,6 +4,7 @@ import { i18n } from "../renderer/i18n";
 import { ActionMenu } from "../renderer/ui/action-menu";
 import { Button } from "../renderer/ui/button";
 import { ModalDialog, ModalTitle } from "../renderer/ui/modal-dialog";
+import { Textarea } from "../renderer/ui/textarea";
 import { cn } from "../renderer/ui/utils";
 import type {
   ConfigurationChanges,
@@ -11,21 +12,18 @@ import type {
   ImportOccurrence,
   ImportPreviewEntry,
   ReviewTarget,
-  SecretHistory,
-  SecretRecord,
 } from "./bridge";
 import { FolderImportSection } from "./folder-import-section";
 import type { FolderImportControls } from "./folder-import-section";
 import { Icon } from "./icon";
 import { ImportReviewSection } from "./import-review-section";
+import { formatDate, mask, relative } from "./secret-presentation";
+import type { Status } from "./secret-presentation";
 import { Pill } from "./status-pill";
-import type { Status } from "./status-pill";
 
 const t = (key: string, vars?: Record<string, unknown>) => i18n.t(key, vars);
 
 export { Icon } from "./icon";
-
-export { Pill } from "./status-pill";
 
 export { ModalTitle } from "../renderer/ui/modal-dialog";
 
@@ -55,59 +53,6 @@ export const ModalFrame = ({
     {children}
   </ModalDialog>
 );
-
-const fmtDate = (value?: string | null) => {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "—";
-  }
-  try {
-    return date.toLocaleString(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
-  } catch {
-    return date.toISOString();
-  }
-};
-
-const relative = (value?: string | null) => {
-  if (!value) {
-    return "—";
-  }
-  const time = Date.parse(value);
-  if (!Number.isFinite(time)) {
-    return "—";
-  }
-  const diff = Date.now() - time;
-  if (diff < 60_000) {
-    return t("project.time.justNow");
-  }
-  const minutes = Math.floor(diff / 60_000);
-  let unit: [number, string];
-  if (minutes < 60) {
-    unit = [minutes, "minute"];
-  } else if (minutes < 1440) {
-    unit = [Math.floor(minutes / 60), "hour"];
-  } else if (minutes < 10_080) {
-    unit = [Math.floor(minutes / 1440), "day"];
-  } else if (minutes < 21_600) {
-    unit = [Math.floor(minutes / 10_080), "week"];
-  } else {
-    unit = [Math.floor(minutes / 43_200), "month"];
-  }
-  return t("project.time.ago", {
-    time: t(`project.time.${unit[1]}`, { count: unit[0] }),
-  });
-};
-
-const mask = (value: unknown) => {
-  const text = String(value ?? "");
-  return text.length <= 4 ? "••••" : `••••••••${text.slice(-4)}`;
-};
 
 export const SecretTable = ({
   entries,
@@ -198,8 +143,6 @@ export const SecretTable = ({
           {entries.map((entry) => {
             const favorite = favorites.includes(entry.key);
             const isSelected = selected === entry.key;
-            const masked =
-              entry.type === "secret" ? mask(entry.value) : entry.value;
             const rowMenu = `row:${entry.key}`;
             return (
               <tr
@@ -296,7 +239,7 @@ export const SecretTable = ({
                 </td>
                 <td className="px-3 py-4">
                   <span className="text-muted-foreground block max-w-[240px] truncate font-mono">
-                    {masked}
+                    {mask(entry.value)}
                   </span>
                 </td>
                 <td className="px-3 py-4 whitespace-nowrap">
@@ -304,7 +247,7 @@ export const SecretTable = ({
                 </td>
                 <td
                   className="text-muted-foreground px-3 py-4 whitespace-nowrap tabular-nums"
-                  title={fmtDate(entry.updatedAt)}
+                  title={formatDate(entry.updatedAt)}
                 >
                   {relative(entry.updatedAt)}
                 </td>
@@ -366,228 +309,6 @@ export const SecretTable = ({
         </tbody>
       </table>
       {(!showRows || entries.length === 0) && emptyMessage}
-    </div>
-  );
-};
-
-export const Inspector = ({
-  entry,
-  type,
-  vaultName,
-  history,
-  usage,
-  reveal,
-  onCopy,
-  onReveal,
-}: {
-  entry: SecretRecord;
-  type: "secret" | "config";
-  vaultName: string;
-  history: SecretHistory | null;
-  usage: { action: string; timestamp: string }[];
-  reveal: { key: string; remaining: number } | null;
-  onCopy: () => void;
-  onReveal: () => void;
-}) => {
-  const shown = type === "config" || Boolean(reveal);
-  const audit = [
-    ...(history?.history.slice(0, 4).map((item) => ({
-      text: t("project.inspector.valueUpdated"),
-      timestamp: item.changedAt,
-    })) || []),
-    {
-      text: t("project.inspector.secretCreated"),
-      timestamp: entry.createdAt || null,
-    },
-  ];
-  return (
-    <div className="space-y-6">
-      <section aria-label={t("project.table.value")}>
-        <div className="bg-card border-border space-y-3 rounded-xl border p-4">
-          <div className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
-            <Icon name="lock" className="size-3.5" />
-            <span>
-              {t(
-                shown
-                  ? "project.inspector.visibleValue"
-                  : "project.inspector.maskedValue"
-              )}
-            </span>
-          </div>
-          <div
-            className="text-foreground bg-secondary/50 border-border/50 flex min-h-[48px] items-center rounded-lg border p-3 font-mono text-sm break-all select-text"
-            id="inspectorValue"
-          >
-            {shown ? String(entry.value ?? "") : mask(entry.value)}
-          </div>
-          <div className="flex flex-col gap-2">
-            <Button
-              variant="default"
-              type="button"
-              className="w-full justify-center text-xs"
-              id="inspectorCopy"
-              onClick={onCopy}
-            >
-              <Icon name="clipboard" className="size-3.5" />
-              <span>{t("project.copyValue")}</span>
-            </Button>
-            {type === "secret" && !reveal && (
-              <Button
-                variant="secondary"
-                type="button"
-                className="w-full justify-center text-xs"
-                id="inspectorReveal"
-                onClick={onReveal}
-              >
-                <Icon name="eye" className="size-3.5" />
-                <span>{t("project.inspector.reveal")}</span>
-              </Button>
-            )}
-          </div>
-          {reveal ? (
-            <p
-              className="text-warning text-xs tabular-nums"
-              id="revealCountdown"
-            >
-              {t("project.inspector.hidesIn", { count: reveal.remaining })}
-            </p>
-          ) : (
-            type === "secret" && (
-              <p className="text-muted-foreground text-xs">
-                {t("project.copiedDetail")}
-              </p>
-            )
-          )}
-        </div>
-      </section>
-      {entry.description && (
-        <section aria-label={t("project.inspector.description")}>
-          <p className="text-muted-foreground bg-secondary/30 border-border/40 rounded-lg border p-3 text-xs leading-relaxed">
-            {entry.description}
-          </p>
-        </section>
-      )}
-      <section
-        className="space-y-2"
-        aria-label={t("project.inspector.metadata")}
-      >
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-          {t("project.inspector.metadata")}
-        </h3>
-        <dl
-          className="bg-card border-border grid grid-cols-2 gap-2 rounded-xl border p-3.5 text-xs"
-          id="metaGrid"
-        >
-          <div>
-            <dt className="text-muted-foreground">
-              {t("project.inspector.created")}
-            </dt>
-            <dd className="text-foreground font-medium">
-              {fmtDate(entry.createdAt)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">
-              {t("project.inspector.updated")}
-            </dt>
-            <dd className="text-foreground font-medium">
-              {fmtDate(entry.updatedAt)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">
-              {t("project.inspector.version")}
-            </dt>
-            <dd id="metaVersion" className="text-foreground font-medium">
-              {history?.totalVersions ?? "…"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">
-              {t("project.inspector.expires")}
-            </dt>
-            <dd className="text-foreground font-medium">
-              {entry.expiresAt
-                ? fmtDate(entry.expiresAt)
-                : t("project.inspector.neverExpires")}
-            </dd>
-          </div>
-          <div className="border-border/50 col-span-2 border-t pt-1">
-            <dt className="text-muted-foreground">
-              {t("project.inspector.vault")}
-            </dt>
-            <dd className="text-foreground font-medium">{vaultName || "–"}</dd>
-          </div>
-        </dl>
-      </section>
-      <section className="space-y-2" aria-label={t("project.inspector.tags")}>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-          {t("project.inspector.tags")}
-        </h3>
-        {entry.tags?.length ? (
-          <div className="flex flex-wrap gap-1.5">
-            {entry.tags.map((tag) => (
-              <span
-                className="bg-secondary border-border text-primary rounded-full border px-2 py-0.5 text-[11px]"
-                key={tag}
-              >
-                #{tag}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-xs italic">
-            {t("project.inspector.noTags")}
-          </p>
-        )}
-      </section>
-      <section className="space-y-2" aria-label={t("project.inspector.usage")}>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-          {t("project.inspector.usage")}
-        </h3>
-        {usage.length ? (
-          <ul className="divide-border/40 border-border bg-card divide-y overflow-hidden rounded-xl border text-xs">
-            {usage.map((item, index) => (
-              <li
-                key={`${item.timestamp}:${index}`}
-                className="flex items-center justify-between p-2.5"
-              >
-                <span className="text-foreground font-medium">
-                  {item.action}
-                </span>
-                <time className="text-muted-foreground">
-                  {relative(item.timestamp)}
-                </time>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground text-xs italic">
-            {t("project.inspector.noUsage")}
-          </p>
-        )}
-      </section>
-      <section className="space-y-2" aria-label={t("project.inspector.audit")}>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-          {t("project.inspector.audit")}
-        </h3>
-        <ul
-          className="divide-border/40 border-border bg-card divide-y overflow-hidden rounded-xl border text-xs"
-          id="auditList"
-        >
-          {audit.map((item, index) => (
-            <li
-              key={`${item.timestamp}:${index}`}
-              className="flex items-center justify-between p-2.5"
-            >
-              <span className="text-foreground font-medium">{item.text}</span>
-              <time className="text-muted-foreground">
-                {relative(item.timestamp)}
-              </time>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 };
@@ -680,8 +401,8 @@ const ConfigurationInputStep = ({
         >
           {t("project.configuration.textLabel")}
         </label>
-        <textarea
-          className="bg-secondary/30 border-border focus:ring-primary h-36 w-full rounded-lg border p-3 font-mono text-xs focus:ring-1 focus:outline-hidden"
+        <Textarea
+          className="bg-secondary/30 h-36 p-3 font-mono text-xs"
           id="configurationText"
           spellCheck={false}
           placeholder={t("project.configuration.textPlaceholder")}
@@ -1077,8 +798,8 @@ const ImportInputSection = ({
           >
             {t("project.importReview.textLabel")}
           </label>
-          <textarea
-            className="bg-secondary/30 border-border focus:ring-primary h-36 w-full rounded-lg border p-3 font-mono text-xs focus:ring-1 focus:outline-hidden"
+          <Textarea
+            className="bg-secondary/30 h-36 p-3 font-mono text-xs"
             id="importText"
             spellCheck={false}
             placeholder={t("project.importReview.textPlaceholder")}

@@ -1,6 +1,7 @@
 import type Vault = require("./vault");
 import type { VaultFavorites } from "./vault-types";
 import ProjectConfigurationBaseline = require("./project-configuration-baseline");
+import { copyJsonData } from "./vault-helpers";
 
 export const sortedValues = <T>(
   values: readonly T[],
@@ -11,8 +12,9 @@ export const sortedValues = <T>(
   return sorted;
 };
 
-// eslint-disable-next-line unicorn/prefer-structured-clone -- JSON normalization intentionally removes unsupported values before equality, persistence, or IPC.
-export const clone = (value) => JSON.parse(JSON.stringify(value));
+// JSON normalization intentionally removes unsupported values before equality, persistence,
+// or IPC; null-prototype dictionaries keep user-chosen keys off Object.prototype.
+export const clone = (value) => copyJsonData(value);
 
 export const equal = (left, right) =>
   JSON.stringify(left) === JSON.stringify(right);

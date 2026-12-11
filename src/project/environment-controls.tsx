@@ -62,8 +62,7 @@ const EnvironmentManager = ({
   };
   const run = (
     execute: EnvironmentMutation["execute"],
-    fallbackError: string,
-    closeAfterSuccess: boolean
+    fallbackError: string
   ) => {
     const operation = retire();
     onBusyChange(true);
@@ -74,15 +73,11 @@ const EnvironmentManager = ({
       isCurrent: () => isCurrent(operation),
       onFailure: setError,
       onSettled: () => onBusyChange(false),
-      onSuccess: async (environmentId) => {
-        await onStructureChanged(environmentId);
-        if (!isCurrent(operation)) {
-          return;
-        }
-        setName("");
-        if (closeAfterSuccess) {
-          setOpen(false);
-        }
+      // Every successful change closes the dialog; the structure refresh
+      // retires this manager's scope and remounts it.
+      onSuccess: (environmentId) => {
+        setOpen(false);
+        return onStructureChanged(environmentId);
       },
     });
   };
@@ -90,37 +85,29 @@ const EnvironmentManager = ({
     if (!name.trim() || busy) {
       return;
     }
-    run(
-      async () => {
-        const result = await window.keyharbor.projects.createEnvironment(
-          projectName,
-          name
-        );
-        return result.success
-          ? { environmentId: result.environment.id, success: true }
-          : result;
-      },
-      t("project.environments.saveFailed"),
-      true
-    );
+    run(async () => {
+      const result = await window.keyharbor.projects.createEnvironment(
+        projectName,
+        name
+      );
+      return result.success
+        ? { environmentId: result.environment.id, success: true }
+        : result;
+    }, t("project.environments.saveFailed"));
   };
   const rename = () => {
     if (!target || !name.trim() || busy) {
       return;
     }
-    run(
-      async () => {
-        const result = await window.keyharbor.projects.renameEnvironment(
-          { ...target },
-          name
-        );
-        return result.success
-          ? { environmentId: target.environmentId, success: true }
-          : result;
-      },
-      t("project.environments.saveFailed"),
-      false
-    );
+    run(async () => {
+      const result = await window.keyharbor.projects.renameEnvironment(
+        { ...target },
+        name
+      );
+      return result.success
+        ? { environmentId: target.environmentId, success: true }
+        : result;
+    }, t("project.environments.saveFailed"));
   };
   const canDelete = Boolean(
     target && current && !busy && alternatives.length > 0
@@ -139,19 +126,15 @@ const EnvironmentManager = ({
     if (!target || !canDelete || !validReplacement || !confirmingDelete) {
       return;
     }
-    run(
-      async () => {
-        const result = await window.keyharbor.projects.deleteEnvironment(
-          { ...target },
-          replacement
-        );
-        return result.success
-          ? { environmentId: result.defaultEnvironmentId, success: true }
-          : result;
-      },
-      t("project.environments.deleteFailed"),
-      true
-    );
+    run(async () => {
+      const result = await window.keyharbor.projects.deleteEnvironment(
+        { ...target },
+        replacement
+      );
+      return result.success
+        ? { environmentId: result.defaultEnvironmentId, success: true }
+        : result;
+    }, t("project.environments.deleteFailed"));
   };
   const showManager = () => {
     setName("");

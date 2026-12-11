@@ -7,24 +7,19 @@ import type {
   ImportPreview,
   ImportPreviewEntry,
   ImportTargetInput,
-  ReviewTarget,
-  TargetBinding,
 } from "./env-text-import-types";
-import {
-  isRecordValue,
-  isStringValue,
-  validTarget,
-} from "./env-text-import-validation";
-import type { ReviewSession, ReviewVault } from "./review-contracts";
+import { isStringValue, validTarget } from "./env-text-import-validation";
+import type {
+  ReviewSession,
+  ReviewTarget,
+  ReviewTargetBinding,
+  ReviewVault,
+} from "./review-contracts";
 
 const crypto = require("node:crypto");
-const fs = require("node:fs");
-const { TextDecoder } = require("node:util");
-const { parseEnvironmentText, MAX_INPUT_BYTES } = require("./env-text-parser");
+const { parseEnvironmentText } = require("./env-text-parser");
 
-export { MAX_INPUT_BYTES };
-
-export const MAX_TRACKED_REVIEWS = 8;
+const MAX_TRACKED_REVIEWS = 8;
 
 interface ImportErrorMessages {
   IMPORT_INVALID_SELECTION: string;
@@ -54,60 +49,25 @@ export const safeError = (code: string): CodedError => {
   return error;
 };
 
-export const readLimitedFile = async (filePath: string) => {
-  // Node file-open flags require a bitmask; nonblocking avoids hanging on special files.
-  // eslint-disable-next-line no-bitwise
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0);
-  const file = await fs.promises.open(filePath, flags);
-  try {
-    const stats = await file.stat();
-    if (!stats.isFile()) {
-      throw safeError("IMPORT_INVALID_FILE");
-    }
-    if (stats.size > MAX_INPUT_BYTES) {
-      throw safeError("IMPORT_INPUT_TOO_LARGE");
-    }
-    const chunks: Buffer[] = [];
-    let total = 0;
-    let position = 0;
-    while (total <= MAX_INPUT_BYTES) {
-      const buffer = Buffer.alloc(
-        Math.min(64 * 1024, MAX_INPUT_BYTES + 1 - total)
-      );
-      // Each bounded read advances this file offset; parallel reads would race the limit.
-      // eslint-disable-next-line no-await-in-loop
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
-      if (bytesRead === 0) {
-        break;
-      }
-      chunks.push(buffer.subarray(0, bytesRead));
-      total += bytesRead;
-      position += bytesRead;
-    }
-    return Buffer.concat(chunks, total);
-  } finally {
-    await file.close();
-  }
-};
-
-export const canonical = (value: BoundaryValue): string => {
-  if (value === null) {
-    return JSON.stringify(value);
-  }
+/** Canonical JSON with sorted keys, so snapshot drift is detected regardless of key order. */
+export const canonical = (value: unknown): string => {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(",")}]`;
   }
-  if (!isRecordValue(value)) {
+  if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
-  const keys = Object.keys(value);
-  keys.sort();
-  return `{${keys
-    .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+  const entries = Object.entries(value);
+  entries.sort(([left], [right]) => (left < right ? -1 : 1));
+  return `{${entries
+    .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
     .join(",")}}`;
 };
 
-export const sameTarget = (a: TargetBinding, b: TargetBinding): boolean =>
+export const sameTarget = (
+  a: ReviewTargetBinding,
+  b: ReviewTargetBinding
+): boolean =>
   a.transitionId === b.transitionId &&
   a.activeVaultId === b.activeVaultId &&
   a.vaultId === b.vaultId &&
@@ -142,7 +102,7 @@ export const remember = <T>(map: Map<string, T>, key: string, value: T) => {
   }
 };
 
-export const publicTarget = (target: TargetBinding): ReviewTarget => ({
+export const publicTarget = (target: ReviewTargetBinding): ReviewTarget => ({
   environmentId: target.environmentId,
   environmentName: target.environmentName,
   projectName: target.projectName,
@@ -157,9 +117,6 @@ export const currentValue = (secret: BoundaryValue): string | undefined => {
   return (secret as { value?: string } | null)?.value;
 };
 
-export const decodeFileBytes = (bytes: Buffer): string =>
-  new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-
 export const parseImportContent = (content: string) =>
   parseEnvironmentText(content);
 
@@ -168,7 +125,7 @@ export const describeTarget = (
   activeVault: ReviewVault,
   selector: BoundaryValue,
   project: { incarnation: string | null }
-): TargetBinding => {
+): ReviewTargetBinding => {
   const state = session.snapshot();
   const vaultName =
     session.vaultManager
@@ -195,7 +152,7 @@ export const describeTargetOrNull = (
   session: ReviewSession,
   activeVault: ReviewVault | null,
   selector: BoundaryValue
-): TargetBinding | null => {
+): ReviewTargetBinding | null => {
   if (!activeVault) {
     return null;
   }
@@ -210,6 +167,30 @@ export const describeTargetOrNull = (
   }
 };
 
+/** Session admission shared by review freshness checks. */
+export const assertSessionActive = (session: ReviewSession): void => {
+  const { state } = session.snapshot();
+  if (state !== "active") {
+    throw safeError(
+      state === "closing" ? "VAULT_SESSION_CLOSING" : "VAULT_SESSION_LOCKED"
+    );
+  }
+};
+
+/** True when every reviewed key still has the canonical value captured by the review. */
+export const reviewedSecretsUnchanged = (
+  current: Record<string, unknown>,
+  reviewed: Record<string, unknown>,
+  keys: Iterable<string>
+): boolean => {
+  for (const key of keys) {
+    if (canonical(current[key]) !== canonical(reviewed[key])) {
+      return false;
+    }
+  }
+  return true;
+};
+
 export const assertPreviewFresh: (
   state: ImportCoordinatorState,
   activeVault: ReviewVault | null,
@@ -218,14 +199,7 @@ export const assertPreviewFresh: (
   if (preview.generation !== state.generation) {
     throw safeError("IMPORT_PREVIEW_INVALID");
   }
-  const sessionState = state.session.snapshot();
-  if (sessionState.state !== "active") {
-    throw safeError(
-      sessionState.state === "closing"
-        ? "VAULT_SESSION_CLOSING"
-        : "VAULT_SESSION_LOCKED"
-    );
-  }
+  assertSessionActive(state.session);
   // A target that no longer resolves (Vault switch, Project/Environment deleted or
   // recreated) is stale; it must never resolve to another collection.
   if (!activeVault || activeVault.isLocked) {
@@ -242,16 +216,16 @@ export const assertPreviewFresh: (
   const snapshot = activeVault.getImportProjectSnapshot(preview.selector, [
     ...preview.entries.keys(),
   ]);
-  if (!snapshot.exists || snapshot.incarnation !== preview.projectIncarnation) {
+  if (
+    !snapshot.exists ||
+    snapshot.incarnation !== preview.projectIncarnation ||
+    !reviewedSecretsUnchanged(
+      snapshot.secrets,
+      preview.secrets,
+      preview.entries.keys()
+    )
+  ) {
     throw safeError("IMPORT_STALE");
-  }
-  for (const key of preview.entries.keys()) {
-    // SAFETY: freshness compares canonical Vault snapshots; both sides are internal validated records.
-    const current = (snapshot.secrets as Record<string, BoundaryValue>)[key];
-    const previous = preview.secrets[key];
-    if (canonical(current) !== canonical(previous)) {
-      throw safeError("IMPORT_STALE");
-    }
   }
 };
 

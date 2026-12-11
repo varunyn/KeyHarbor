@@ -74,14 +74,10 @@ export interface HttpVault {
   saveNow: () => Promise<unknown>;
 }
 export interface HttpManager {
-  getVaultByName?: (
-    name: string
-  ) => HttpVault | null | Promise<HttpVault | null>;
   getVaultList?: () => {
     id: string;
     name: string;
   }[];
-  vaults?: Map<string, HttpVault>;
 }
 export interface HttpLogger {
   logAccess?: (

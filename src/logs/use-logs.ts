@@ -15,6 +15,7 @@ import {
 import { notificationManager } from "../renderer/notifications";
 import { useRendererTranslation } from "../renderer/providers";
 import { useConfirmation } from "../renderer/ui/confirmation";
+import { useVaultSession } from "../renderer/use-vault-session";
 
 export const useLogs = () => {
   const { t } = useRendererTranslation();
@@ -29,10 +30,6 @@ export const useLogs = () => {
   const alive = useRef(true);
   const epoch = useRef(0);
   const loadSequence = useRef(0);
-  const sessionTransition = useRef(-1);
-  const sessionTarget = useRef<string | null>(null);
-  const sessionSeen = useRef(false);
-  const sessionActive = useRef(false);
   const container = useRef<HTMLDivElement>(null);
   const scrollTop = useRef<number | null>(null);
   const renderedLogs = useRef<ActivityLog[] | null>(null);
@@ -75,38 +72,29 @@ export const useLogs = () => {
     },
     [t]
   );
-  useEffect(() => {
-    alive.current = true;
-    const offSession = window.keyharbor.vault.onSessionStateChanged(
-      (snapshot) => {
-        if (snapshot.transitionId < sessionTransition.current) {
-          return;
-        }
-        sessionTransition.current = snapshot.transitionId;
-        const nextTarget = snapshot.activeVaultId || null;
-        const changedVault =
-          sessionSeen.current && nextTarget !== sessionTarget.current;
-        sessionSeen.current = true;
-        const wasActive = sessionActive.current;
-        sessionTarget.current = nextTarget;
-        sessionActive.current = snapshot.state === "active";
-        if (snapshot.state !== "active" || changedVault) {
-          cancelConfirmation();
-          epoch.current += 1;
-          loadSequence.current += 1;
-          setLogs([]);
-          setLoaded(false);
-          setFailure(false);
-          if (snapshot.state === "active") {
-            load();
-          }
-        } else if (!wasActive) {
+  const session = useVaultSession({
+    onChange: ({ snapshot, previous, vaultChanged }) => {
+      const active = snapshot.state === "active";
+      if (!active || vaultChanged) {
+        cancelConfirmation();
+        epoch.current += 1;
+        loadSequence.current += 1;
+        setLogs([]);
+        setLoaded(false);
+        setFailure(false);
+        if (active) {
           load();
         }
+      } else if (previous && previous.state !== "active") {
+        load();
       }
-    );
+    },
+  });
+  useEffect(() => {
+    alive.current = true;
+    const sessionActive = () => session.current?.state === "active";
     const offSync = window.keyharbor.vault.onVaultDataSynced(() => {
-      if (sessionActive.current && document.visibilityState === "visible") {
+      if (sessionActive() && document.visibilityState === "visible") {
         load(true);
       }
     });
@@ -117,40 +105,17 @@ export const useLogs = () => {
       loadSequence.current += 1;
     };
     const interval = window.setInterval(() => {
-      if (sessionActive.current && document.visibilityState === "visible") {
+      if (sessionActive() && document.visibilityState === "visible") {
         load(true);
       }
     }, 15_000);
     const visibility = () => {
-      if (sessionActive.current && document.visibilityState === "visible") {
+      if (sessionActive() && document.visibilityState === "visible") {
         load(true);
       }
     };
     window.addEventListener("pagehide", onPagehide);
     document.addEventListener("visibilitychange", visibility);
-    (async () => {
-      try {
-        const snapshot = await window.keyharbor.vault.sessionSnapshot();
-        if (
-          !alive.current ||
-          snapshot.transitionId < sessionTransition.current
-        ) {
-          return;
-        }
-        sessionTransition.current = snapshot.transitionId;
-        sessionTarget.current = snapshot.activeVaultId || null;
-        sessionSeen.current = true;
-        sessionActive.current = snapshot.state === "active";
-        if (!sessionActive.current) {
-          epoch.current += 1;
-          loadSequence.current += 1;
-          setLogs([]);
-          setLoaded(false);
-        }
-      } catch {
-        // Session notifications remain authoritative when the snapshot is unavailable.
-      }
-    })();
     // Initial audit data is read through IPC; state updates follow the asynchronous response.
     // eslint-disable-next-line react/set-state-in-effect
     load();
@@ -161,10 +126,9 @@ export const useLogs = () => {
       window.clearInterval(interval);
       window.removeEventListener("pagehide", onPagehide);
       document.removeEventListener("visibilitychange", visibility);
-      offSession();
       offSync();
     };
-  }, [load, cancelConfirmation]);
+  }, [load, cancelConfirmation, session]);
   useLayoutEffect(() => {
     if (renderedLogs.current === logs) {
       return;

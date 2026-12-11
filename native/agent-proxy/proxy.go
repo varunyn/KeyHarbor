@@ -26,14 +26,20 @@ const maxRequest = 256 << 10
 const maxResponse = 1 << 20
 const maxConcurrent = 16
 
+// tunnelReadTimeout bounds reading each tunneled request's headers and body.
+// net/http clears the read deadline once the body is consumed, so approval
+// waits are bounded by approvalTimeout instead.
+const tunnelReadTimeout = 35 * time.Second
+
 type proxy struct {
-	ctx       context.Context
-	cfg       configure
-	root      *caAuthority
-	ctl       *control
-	sem       chan struct{}
-	transport *http.Transport
-	expires   time.Time
+	ctx         context.Context
+	cfg         configure
+	root        *caAuthority
+	ctl         *control
+	sem         chan struct{}
+	transport   *http.Transport
+	expires     time.Time
+	readTimeout time.Duration
 }
 
 func newProxy(ctx context.Context, cfg configure, root *caAuthority, ctl *control, expires time.Time) *proxy {
@@ -44,7 +50,7 @@ func newProxy(ctx context.Context, cfg configure, root *caAuthority, ctl *contro
 	if cfg.UpstreamCACertificate != "" {
 		roots.AppendCertsFromPEM([]byte(cfg.UpstreamCACertificate))
 	}
-	return &proxy{ctx: ctx, cfg: cfg, root: root, ctl: ctl, sem: make(chan struct{}, maxConcurrent), expires: expires, transport: &http.Transport{Proxy: nil, DialContext: netguard.SafeDialContext(cfg.AllowPrivateNetwork), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, ForceAttemptHTTP2: false, DisableCompression: true, DisableKeepAlives: true, ResponseHeaderTimeout: 15 * time.Second, TLSHandshakeTimeout: 10 * time.Second}}
+	return &proxy{ctx: ctx, cfg: cfg, root: root, ctl: ctl, sem: make(chan struct{}, maxConcurrent), expires: expires, readTimeout: tunnelReadTimeout, transport: &http.Transport{Proxy: nil, DialContext: netguard.SafeDialContext(cfg.AllowPrivateNetwork), TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, ForceAttemptHTTP2: false, DisableCompression: true, DisableKeepAlives: true, ResponseHeaderTimeout: 15 * time.Second, TLSHandshakeTimeout: 10 * time.Second}}
 }
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodConnect {
@@ -91,7 +97,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = tlsConn.SetDeadline(time.Time{})
 	listener := &oneConnListener{conn: tlsConn, closed: make(chan struct{})}
-	srv := &http.Server{Handler: http.HandlerFunc(p.handle), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 35 * time.Second, WriteTimeout: 160 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10}
+	srv := &http.Server{Handler: http.HandlerFunc(p.handle), ReadHeaderTimeout: 8 * time.Second, ReadTimeout: p.readTimeout, WriteTimeout: 160 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 64 << 10}
 	srv.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateClosed || state == http.StateHijacked {
 			_ = listener.Close()
