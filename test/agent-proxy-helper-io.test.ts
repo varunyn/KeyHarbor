@@ -83,7 +83,12 @@ test(
     const coordinator = createCoordinator(helperPath);
     t.after(() => coordinator.clear());
 
-    await coordinator.createSession(SESSION_INPUT);
+    // Depending on timing, the closed stdin surfaces while the configuration is
+    // written (the session ends before readiness) or on the next approval reply.
+    // Either way the session must end cleanly rather than crash the process.
+    await coordinator.createSession(SESSION_INPUT).catch((error: Error) => {
+      assert.equal(error.name, "AbortError");
+    });
     await delay(700);
 
     assert.deepEqual(uncaught, []);
