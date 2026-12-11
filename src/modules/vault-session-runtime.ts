@@ -192,18 +192,29 @@ export const createOperationContext = (
       const copyKey = requireMethod(session.vaultManager, "copySystemKey");
       const key: Buffer = copyKey.call(session.vaultManager);
       try {
-        clearLoggerKey(session);
-        session._loggerKey = Buffer.from(key);
+        const nextLoggerKey = Buffer.from(key);
         if (session.logger) {
           const logger = session.logger as {
             installKey?: (k: Buffer) => Promise<void>;
+            rotateEncryptionKey?: (k: Buffer) => Promise<void> | void;
             setEncryptionKey?: (k: Buffer) => Promise<void>;
           };
-          const install = logger.setEncryptionKey || logger.installKey;
+          // Rotation re-encrypts existing logs, so it must run while the old key is intact.
+          const install =
+            logger.rotateEncryptionKey ||
+            logger.setEncryptionKey ||
+            logger.installKey;
           if (typeof install === "function") {
-            await install.call(session.logger, session._loggerKey);
+            try {
+              await install.call(session.logger, nextLoggerKey);
+            } catch (error) {
+              nextLoggerKey.fill(0);
+              throw error;
+            }
           }
         }
+        clearLoggerKey(session);
+        session._loggerKey = nextLoggerKey;
         const coordinator = session.securityCoordinator as {
           afterKeyRotation?: (k: Buffer) => Promise<void>;
         } | null;
@@ -256,6 +267,11 @@ export const drainLeases = async (
   return await Promise.race([drainPromise, timeoutPromise]);
 };
 
+interface RecoveryCapsuleRecord {
+  key?: Buffer;
+  vaultId?: string;
+}
+
 export const persistRecovery = async (
   session: VaultSessionHost,
   vaults: VaultStatusEntry[]
@@ -268,15 +284,16 @@ export const persistRecovery = async (
   }
   const writeCapsule = store.writeCapsule.bind(store);
   const manager = session.vaultManager as {
-    getRecoveryRecord?: (id: string) => Promise<unknown>;
+    getRecoveryRecord?: (id: string) => Promise<RecoveryCapsuleRecord>;
   };
   const next = await Promise.all(
     vaults.map(async (entry): Promise<VaultStatusEntry> => {
       if (entry.status !== "failed" && entry.status !== "needs_resolution") {
         return entry;
       }
+      let record: RecoveryCapsuleRecord | null = null;
       try {
-        const record =
+        record =
           typeof manager.getRecoveryRecord === "function"
             ? await manager.getRecoveryRecord(entry.vaultId)
             : { vaultId: entry.vaultId };
@@ -288,6 +305,11 @@ export const persistRecovery = async (
           status: "failed",
           vaultId: entry.vaultId,
         };
+      } finally {
+        // The record owns a copy of the capsule key; nothing reads it after the write.
+        if (Buffer.isBuffer(record?.key)) {
+          record.key.fill(0);
+        }
       }
     })
   );

@@ -23,12 +23,6 @@ interface LogEntry {
   target?: AccessTarget;
 }
 
-interface LogStats {
-  total: number;
-  byCategory: Record<string, number>;
-  recentActivity: LogEntry[];
-}
-
 // The CommonJS constructor merges with exported type aliases below.
 // eslint-disable-next-line no-redeclare
 class Logger {
@@ -46,6 +40,29 @@ class Logger {
     this.encryptionKey = key;
   }
 
+  /**
+   * Installs a replacement key and re-encrypts the existing log file with it, reading the
+   * file with the current key first. A file the current key cannot read is left untouched.
+   */
+  rotateEncryptionKey(nextKey: Buffer) {
+    if (!this.encryptionKey || !fs.existsSync(this.logPath)) {
+      this.encryptionKey = nextKey;
+      return;
+    }
+    let logs: LogEntry[];
+    try {
+      logs = this._loadLogs();
+    } catch {
+      console.error(
+        "Existing log file could not be read; it was not re-encrypted"
+      );
+      this.encryptionKey = nextKey;
+      return;
+    }
+    this._persistLogs(logs, nextKey);
+    this.encryptionKey = nextKey;
+  }
+
   clearEncryptionKey() {
     this.encryptionKey = null;
   }
@@ -59,7 +76,20 @@ class Logger {
       ...(metadata ? { target: metadata } : {}),
     };
 
-    let logs = this._readLogs();
+    if (!this.encryptionKey) {
+      console.warn("Encryption key not set - logs will not be saved");
+      return;
+    }
+    let logs: LogEntry[];
+    try {
+      logs = this._loadLogs();
+    } catch {
+      // Rewriting would replace the whole history with this single entry.
+      console.error(
+        "Log entry was not saved: the existing log file cannot be read"
+      );
+      return;
+    }
     logs.push(logEntry);
 
     if (logs.length > this.maxLogEntries) {
@@ -123,46 +153,11 @@ class Logger {
     }
 
     try {
-      return this._readLogs();
+      return this._loadLogs();
     } catch (error) {
       console.error("Failed to read log file:", error.message);
       return [];
     }
-  }
-
-  getFilteredLogs(
-    category: LogCategory | null = null,
-    limit = 100
-  ): LogEntry[] {
-    let logs = this.getLogs();
-
-    if (category) {
-      logs = logs.filter((log) => log.category === category);
-    }
-
-    // Node 20.19 is supported; reverse mutates only the freshly loaded local array.
-    // eslint-disable-next-line unicorn/no-array-reverse
-    return logs.reverse().slice(0, limit);
-  }
-
-  getLogStats(): LogStats {
-    const logs = this.getLogs();
-    const stats: LogStats = {
-      byCategory: {},
-      recentActivity: [],
-      total: logs.length,
-    };
-
-    for (const log of logs) {
-      stats.byCategory[log.category] =
-        (stats.byCategory[log.category] || 0) + 1;
-    }
-
-    // Reverse only the new slice; retain compatibility with the ES2022 compilation target.
-    // eslint-disable-next-line unicorn/no-array-reverse
-    stats.recentActivity = logs.slice(-10).reverse();
-
-    return stats;
   }
 
   /**
@@ -198,33 +193,28 @@ class Logger {
     }
   }
 
-  _readLogs(): LogEntry[] {
-    if (!this.encryptionKey) {
+  /** Returns stored entries, or throws when an existing log file cannot be read. */
+  _loadLogs(): LogEntry[] {
+    if (!this.encryptionKey || !fs.existsSync(this.logPath)) {
       return [];
     }
-
-    if (!fs.existsSync(this.logPath)) {
-      return [];
+    const decryptedData = CryptoUtil.decryptJson(
+      fs.readFileSync(this.logPath),
+      this.encryptionKey
+    );
+    if (!Array.isArray(decryptedData)) {
+      throw new TypeError("Log file does not contain a log list");
     }
+    // SAFETY: The decrypted log file is the array this logger wrote.
+    return decryptedData as LogEntry[];
+  }
 
+  _persistLogs(logs: LogEntry[], key: Buffer) {
+    fs.writeFileSync(this.logPath, CryptoUtil.encryptJson(logs, key));
     try {
-      const fileData = fs.readFileSync(this.logPath);
-
-      try {
-        const decryptedData = CryptoUtil.decryptJson(
-          fileData,
-          this.encryptionKey
-        );
-        return Array.isArray(decryptedData)
-          ? (decryptedData as LogEntry[])
-          : [];
-      } catch (error) {
-        console.error("Failed to decrypt logs:", error.message);
-        return [];
-      }
-    } catch (error) {
-      console.error("Failed to read logs:", error.message);
-      return [];
+      fs.chmodSync(this.logPath, 0o600);
+    } catch {
+      // File content remains usable if best-effort permission repair fails.
     }
   }
 
@@ -235,13 +225,7 @@ class Logger {
     }
 
     try {
-      const dataToWrite = CryptoUtil.encryptJson(logs, this.encryptionKey);
-      fs.writeFileSync(this.logPath, dataToWrite);
-      try {
-        fs.chmodSync(this.logPath, 0o600);
-      } catch {
-        // File content remains usable if best-effort permission repair fails.
-      }
+      this._persistLogs(logs, this.encryptionKey);
     } catch (error) {
       console.error("Failed to write logs:", error.message);
     }
@@ -264,8 +248,8 @@ class Logger {
     maskedMessage = maskedMessage.replaceAll(
       // Preserve ASCII case-folding in the established secret-masking pattern.
       // eslint-disable-next-line require-unicode-regexp
-      /password[:\s=]+(?<password>[^\s]+)/gi,
-      (match, password) => match.replace(password, "***")
+      /(?<prefix>password[:\s=]+)[^\s]+/gi,
+      (_match, prefix) => `${prefix}***`
     );
 
     maskedMessage = maskedMessage.replaceAll(
@@ -277,54 +261,14 @@ class Logger {
 
     return maskedMessage;
   }
-
-  archiveLogs(daysToKeep = 30) {
-    if (!this.encryptionKey) {
-      console.warn("Encryption key not set - logs cannot be archived");
-      return;
-    }
-
-    const logs = this.getLogs();
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - daysToKeep);
-
-    const recentLogs = logs.filter(
-      (log) => new Date(log.timestamp) > cutoffDate
-    );
-
-    const oldLogs = logs.filter((log) => new Date(log.timestamp) <= cutoffDate);
-
-    if (oldLogs.length > 0) {
-      const basePath = this.logPath.endsWith(".enc")
-        ? this.logPath.slice(0, -4)
-        : this.logPath;
-      const archivePath = `${basePath}_archive_${Date.now()}.enc`;
-
-      const encryptedArchive = CryptoUtil.encryptJson(
-        oldLogs,
-        this.encryptionKey
-      );
-      fs.writeFileSync(archivePath, encryptedArchive);
-      try {
-        fs.chmodSync(archivePath, 0o600);
-      } catch {
-        // Archive permission repair is best effort after content is written.
-      }
-    }
-
-    this._writeLogs(recentLogs);
-
-    this.log(`Archived ${oldLogs.length} old log entries`, "info");
-  }
 }
 
-// Preserve Logger.Category/Target/Entry/Stats without changing its CommonJS runtime export.
+// Preserve Logger.Category/Target/Entry without changing its CommonJS runtime export.
 // eslint-disable-next-line @typescript-eslint/no-namespace
 declare namespace Logger {
   export type Category = LogCategory;
   export type Target = AccessTarget;
   export type Entry = LogEntry;
-  export type Stats = LogStats;
 }
 
 export = Logger;

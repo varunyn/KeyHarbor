@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
 } from "../renderer/ui/dropdown-menu";
 import { Input } from "../renderer/ui/input";
-import { topBarClass } from "../renderer/ui/nav-bar";
+import { CrumbSeparator, topBarClass } from "../renderer/ui/nav-bar";
 import { SidebarToggle } from "../renderer/ui/sidebar-toggle";
 import { cn } from "../renderer/ui/utils";
 import { Icon, t } from "./dashboard-display";
@@ -70,9 +70,7 @@ export const DashboardHeader = ({
           aria-label={t("dashboard.a11y.crumbsLabel")}
         >
           <span className="shrink-0">{t("dashboard.crumbsVault")}</span>
-          <span aria-hidden="true" className="opacity-40">
-            /
-          </span>
+          <CrumbSeparator />
           <span aria-current="page" className="text-foreground truncate">
             {t("dashboard.title")}
           </span>

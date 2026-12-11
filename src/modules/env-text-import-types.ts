@@ -1,6 +1,11 @@
 import type { FolderScanSummary } from "../project/folder-import-types";
 /** Shared domain types for env text import reviews. */
-import type { ReviewSession } from "./review-contracts";
+import type {
+  ReviewSession,
+  ReviewTarget,
+  ReviewTargetBinding,
+  ReviewTargetSelector,
+} from "./review-contracts";
 
 export interface BoundaryRecord {
   readonly [key: string]: BoundaryValue;
@@ -15,27 +20,11 @@ export type BoundaryValue =
   | readonly BoundaryValue[]
   | BoundaryRecord;
 
-export interface ImportTargetSelector {
-  projectName: string;
-  environmentId: string;
-  readonly [key: string]: BoundaryValue;
-}
-
 export type ImportTargetInput = BoundaryValue;
 
 export type ImportDecisionsInput = BoundaryValue;
 
 export type ImportHandleInput = BoundaryValue;
-
-export type ImportSelectorInput = BoundaryValue;
-
-/** Public review target: identity plus display labels, never persisted. */
-export interface ReviewTarget {
-  vaultName: string;
-  projectName: string;
-  environmentId: string;
-  environmentName: string;
-}
 
 export type ImportOccurrenceStatus = "new" | "identical" | "changed";
 
@@ -94,53 +83,22 @@ export type ImportCommitResult =
     }
   | ImportFailure;
 
-/**
- * Identity binding captured before native selection. It includes the
- * Environment ID, name and incarnation so a rename, delete or recreate in a
- * different Environment never silently retargets an outstanding review.
- */
-export interface TargetBinding {
-  transitionId: number | string;
-  activeVaultId: string | null;
-  vaultId: string | null;
-  vaultInstanceId: string | null;
-  projectName: string;
-  projectIncarnation: string | null;
-  environmentId: string;
-  environmentName: string;
-  environmentIncarnation: string | null;
-  vaultName: string;
-}
-
 export type ImportSecretSnapshot = string | { readonly value?: string } | null;
 
 export interface ImportPreview {
-  target: TargetBinding;
+  target: ReviewTargetBinding;
   projectName: string;
   projectIncarnation: string | null;
   environmentIncarnation: string | null;
   generation: number;
-  selector: ImportTargetSelector;
+  selector: ReviewTargetSelector;
   secrets: Record<string, ImportSecretSnapshot>;
   entries: Map<string, ImportOccurrence[]>;
 }
 
-export interface ImportInputCandidate {
-  readonly source?: BoundaryValue;
-  readonly content?: BoundaryValue;
-  readonly filePath?: BoundaryValue;
-}
-
-export interface ValidImportInput {
-  readonly source: "text" | "file";
-  readonly content?: BoundaryValue;
-  readonly filePath?: BoundaryValue;
-  readonly [key: string]: BoundaryValue;
-}
-
 export interface FolderScanState {
-  target: TargetBinding;
-  selector: ImportTargetSelector;
+  target: ReviewTargetBinding;
+  selector: ReviewTargetSelector;
   contents: Map<string, string>;
 }
 
@@ -152,14 +110,14 @@ export interface FolderScanResult {
 export interface FolderHandoff {
   scan?: FolderScanResult;
   directory: string;
-  target: TargetBinding;
+  target: ReviewTargetBinding;
   expiresAt: number;
 }
 
 export interface ImportCoordinatorState {
   session: ReviewSession;
   previews: Map<string, ImportPreview>;
-  targetBindings: Map<string, TargetBinding>;
+  targetBindings: Map<string, ReviewTargetBinding>;
   generation: number;
   folderHandoff: FolderHandoff | null;
   folderScans: Map<string, FolderScanState>;

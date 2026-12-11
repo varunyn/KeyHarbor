@@ -168,6 +168,7 @@ export const createKeyHarborMcpServer = (
     }
   );
 
+  // Secretless mode omits every tool that reads or writes raw secret values.
   if (!options.secretless) {
     server.registerTool(
       "create_project",
@@ -206,9 +207,7 @@ export const createKeyHarborMcpServer = (
         return toolResult({ created, success: true });
       }
     );
-  }
 
-  if (!options.secretless) {
     server.registerTool(
       "list_secret_keys",
       {
@@ -232,9 +231,7 @@ export const createKeyHarborMcpServer = (
         return isToolError(data) ? data : toolResult({ keys: data });
       }
     );
-  }
 
-  if (!options.secretless) {
     server.registerTool(
       "get_secret",
       {
@@ -259,9 +256,7 @@ export const createKeyHarborMcpServer = (
         return isToolError(data) ? data : toolResult({ secret: data });
       }
     );
-  }
 
-  if (!options.secretless) {
     server.registerTool(
       "get_secrets",
       {
@@ -293,9 +288,7 @@ export const createKeyHarborMcpServer = (
         return isToolError(data) ? data : toolResult({ secrets: data });
       }
     );
-  }
 
-  if (!options.secretless) {
     server.registerTool(
       "set_secret",
       {
@@ -336,9 +329,7 @@ export const createKeyHarborMcpServer = (
         return isToolError(data) ? data : toolResult({ success: true });
       }
     );
-  }
 
-  if (!options.secretless) {
     server.registerTool(
       "set_secrets",
       {

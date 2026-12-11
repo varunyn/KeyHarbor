@@ -1,7 +1,6 @@
 import {
   changePassword,
   exists,
-  loadVaultData,
   seal,
   setup,
   unlock,
@@ -74,10 +73,6 @@ class Vault extends VaultBase {
 
   unlockWithKey(key: Buffer | Uint8Array): Promise<void> {
     return unlockWithKey(this, key);
-  }
-
-  _loadVaultData(key: Buffer | Uint8Array, errorMessage: string): void {
-    loadVaultData(this, key, errorMessage);
   }
 
   seal(): void {

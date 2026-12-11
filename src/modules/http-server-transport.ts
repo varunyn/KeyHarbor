@@ -96,7 +96,7 @@ export const httpStop = async (bridge: HttpServer): Promise<void> => {
   }
 };
 
-export const httpAuthenticateRequest = (
+const authenticateRequest = (
   bridge: HttpServer,
   req: IncomingMessage,
   res: ServerResponse
@@ -123,19 +123,54 @@ export const httpAuthenticateRequest = (
   return true;
 };
 
-export const httpSetCorsHeaders = (res: ServerResponse) => {
+const setCorsHeaders = (res: ServerResponse) => {
   res.setHeader("Access-Control-Allow-Origin", "http://localhost");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 };
+
+const parseRequestBody = (req: IncomingMessage) =>
+  // Request body completion/error events must settle one bounded read.
+  // eslint-disable-next-line promise/avoid-new
+  new Promise<unknown>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let totalLength = 0;
+    // Bound request payloads to 1 MiB.
+    const MAX_BODY_SIZE = 1024 * 1024;
+    req.on("data", (chunk: Buffer) => {
+      totalLength += chunk.length;
+      if (totalLength > MAX_BODY_SIZE) {
+        req.destroy();
+        reject(new Error("Request too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        // Decode once so multi-byte characters split across chunks survive.
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
+      } catch {
+        reject(new Error("Invalid JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
 
 export const httpHandleRequest = async (
   bridge: HttpServer,
   req: IncomingMessage,
   res: ServerResponse
 ) => {
+  // Every action can wait on a desktop approval; a disconnected client cancels it.
+  const controller = new AbortController();
+  res.once("close", () => {
+    if (!res.writableFinished) {
+      controller.abort(new Error("Request cancelled"));
+    }
+  });
   try {
-    bridge.setCorsHeaders(res);
+    setCorsHeaders(res);
     if (req.method === "OPTIONS") {
       res.writeHead(200);
       res.end();
@@ -146,10 +181,10 @@ export const httpHandleRequest = async (
       res.end(JSON.stringify({ error: "Method not allowed", success: false }));
       return;
     }
-    if (!bridge.authenticateRequest(req, res)) {
+    if (!authenticateRequest(bridge, req, res)) {
       return;
     }
-    const body = await bridge.parseRequestBody(req);
+    const body = await parseRequestBody(req);
     const action =
       body && typeof body === "object" && "action" in body
         ? body.action
@@ -158,13 +193,7 @@ export const httpHandleRequest = async (
       body && typeof body === "object" && "data" in body
         ? body.data
         : undefined;
-    const controller = action === "createSecret" ? new AbortController() : null;
-    res.once("close", () => {
-      if (!res.writableFinished) {
-        controller?.abort(new Error("Secret creation cancelled"));
-      }
-    });
-    const result = await bridge.handleAction(action, data, controller?.signal);
+    const result = await bridge.handleAction(action, data, controller.signal);
     if (res.destroyed) {
       return;
     }
@@ -181,30 +210,3 @@ export const httpHandleRequest = async (
     );
   }
 };
-
-export const httpParseRequestBody = (req: IncomingMessage) =>
-  // Request body completion/error events must settle one bounded read.
-  // eslint-disable-next-line promise/avoid-new
-  new Promise<unknown>((resolve, reject) => {
-    let body = "";
-    let totalLength = 0;
-    // Bound request payloads to 1 MiB.
-    const MAX_BODY_SIZE = 1024 * 1024;
-    req.on("data", (chunk: Buffer) => {
-      totalLength += chunk.length;
-      if (totalLength > MAX_BODY_SIZE) {
-        req.destroy();
-        reject(new Error("Request too large"));
-        return;
-      }
-      body += chunk.toString("utf-8");
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new Error("Invalid JSON"));
-      }
-    });
-    req.on("error", reject);
-  });

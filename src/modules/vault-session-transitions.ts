@@ -297,11 +297,20 @@ export const performClose = async (
     }
   }
 
-  const { reason, vaults: preparedVaults } = await prepareVaultStatuses(
-    session,
-    session._closeReason ?? "manual"
-  );
-  let vaults = preparedVaults;
+  let prepared: Awaited<ReturnType<typeof prepareVaultStatuses>>;
+  try {
+    prepared = await prepareVaultStatuses(
+      session,
+      session._closeReason ?? "manual"
+    );
+  } catch (error) {
+    // Nothing was sealed: return to the active session instead of staying in "closing".
+    await restoreActiveRuntime(session);
+    session._setState("active", null);
+    throw error;
+  }
+  const { reason } = prepared;
+  let { vaults } = prepared;
 
   const blocked = vaults.some(
     (entry) => entry.status === "needs_resolution" || entry.status === "failed"

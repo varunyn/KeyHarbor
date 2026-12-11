@@ -78,3 +78,58 @@ export const parseArguments = (rawArgs: string[]): ParsedArguments => {
     vaultName,
   };
 };
+
+/** Arguments after the command name and before the child separator. */
+export const getCommandArguments = (parsed: ParsedArguments): string[] => {
+  const separator = parsed.args.indexOf(CHILD_SEPARATOR);
+  return parsed.args.slice(1, separator === -1 ? undefined : separator);
+};
+
+export interface CommandOptions {
+  options: Map<string, string>;
+  operands: string[];
+  error: string | null;
+}
+
+const optionError = (error: string): CommandOptions => ({
+  error,
+  operands: [],
+  options: new Map(),
+});
+
+/**
+ * Parses a command's leading `--name=value` options up to its first operand.
+ * Unknown, repeated, or valueless options are errors so a typo never runs with
+ * a silently ignored flag. Values keep any further `=` characters.
+ */
+export const parseCommandOptions = (
+  commandArgs: string[],
+  allowed: readonly string[],
+  allowEmpty: readonly string[] = []
+): CommandOptions => {
+  const options = new Map<string, string>();
+  for (const [index, arg] of commandArgs.entries()) {
+    if (!arg.startsWith("--")) {
+      return { error: null, operands: commandArgs.slice(index), options };
+    }
+    const equals = arg.indexOf("=");
+    const name = arg.slice(2, equals === -1 ? undefined : equals);
+    if (!allowed.includes(name)) {
+      return optionError(`Unknown option --${name}`);
+    }
+    if (equals === -1) {
+      return optionError(
+        `--${name} requires a value, for example --${name}=value`
+      );
+    }
+    const value = arg.slice(equals + 1);
+    if (!value && !allowEmpty.includes(name)) {
+      return optionError(`--${name} requires a non-empty value`);
+    }
+    if (options.has(name)) {
+      return optionError(`--${name} was provided more than once`);
+    }
+    options.set(name, value);
+  }
+  return { error: null, operands: [], options };
+};

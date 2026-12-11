@@ -1,4 +1,5 @@
 import type { EnvironmentTarget } from "../project/bridge";
+import { hasExactKeys, isEnvironmentTarget } from "./environment-target";
 
 interface TextReviewInput {
   content: string;
@@ -9,19 +10,6 @@ interface FileReviewInput {
   source: "file";
 }
 
-const hasExactKeys = (
-  value: unknown,
-  expected: readonly string[]
-): value is Record<string, unknown> => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  return (
-    Object.keys(value).length === expected.length &&
-    expected.every((key) => Object.hasOwn(value, key))
-  );
-};
-
 export const isTextInput = (input: unknown): input is TextReviewInput =>
   hasExactKeys(input, ["source", "content"]) &&
   input.source === "text" &&
@@ -30,10 +18,6 @@ export const isTextInput = (input: unknown): input is TextReviewInput =>
 export const isFileInput = (input: unknown): input is FileReviewInput =>
   hasExactKeys(input, ["source"]) && input.source === "file";
 
+/** Reviews additionally bound the Project name they echo back to the renderer. */
 export const validTarget = (target: unknown): target is EnvironmentTarget =>
-  hasExactKeys(target, ["projectName", "environmentId"]) &&
-  typeof target.projectName === "string" &&
-  target.projectName.trim().length > 0 &&
-  target.projectName.length <= 256 &&
-  typeof target.environmentId === "string" &&
-  target.environmentId.length > 0;
+  isEnvironmentTarget(target) && target.projectName.length <= 256;

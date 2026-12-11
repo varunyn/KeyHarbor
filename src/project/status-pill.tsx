@@ -1,7 +1,7 @@
 import { i18n } from "../renderer/i18n";
 import { cn } from "../renderer/ui/utils";
+import type { Status } from "./secret-presentation";
 
-export type Status = "config" | "expired" | "rotate" | "healthy";
 const t = (key: string) => i18n.t(key);
 
 const PILL_STYLES: Record<Status, string> = {

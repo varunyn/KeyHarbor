@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { i18n } from "../renderer/i18n";
 import { notificationManager } from "../renderer/notifications";
-import { closeNarrowSidebar } from "../renderer/use-sidebar-state";
+import { useWorkspaceShortcuts } from "../renderer/use-workspace-shortcuts";
 import { t } from "./dashboard-display";
 import { blankForm } from "./dashboard-types";
 import type { DashboardState } from "./use-dashboard-state";
@@ -28,7 +28,6 @@ export const useDashboardSession = (
     projectsRef,
     readEpochRef,
     refreshRef,
-    searchRef,
     sessionActiveRef,
     sessionTransitionRef,
     setAccessTimes,
@@ -48,6 +47,7 @@ export const useDashboardSession = (
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh, refreshRef]);
+  useWorkspaceShortcuts("search-input", closeMenus);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -172,16 +172,6 @@ export const useDashboardSession = (
         }
       }
     );
-    const onFocus = () => {
-      if (document.visibilityState === "visible") {
-        refreshRef.current();
-      }
-    };
-    const onBrowserSync = () => {
-      if (document.visibilityState === "visible") {
-        refreshRef.current();
-      }
-    };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         refreshRef.current();
@@ -234,25 +224,6 @@ export const useDashboardSession = (
         // A snapshot failure leaves the session unchanged; the next event can retry.
       }
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLocaleLowerCase() === "k"
-      ) {
-        event.preventDefault();
-        if (!dialogStateRef.current) {
-          searchRef.current?.focus();
-        }
-      }
-      if (
-        event.key === "Escape" &&
-        !dialogStateRef.current &&
-        !event.defaultPrevented
-      ) {
-        closeMenus();
-        closeNarrowSidebar();
-      }
-    };
     const onPointerDown = (event: PointerEvent) => {
       const { target } = event;
       if (
@@ -272,13 +243,10 @@ export const useDashboardSession = (
       }
     }, 10_000);
     const clockTimer = window.setInterval(() => setNow(Date.now()), 30_000);
-    window.addEventListener("focus", onFocus);
     window.addEventListener("blur", closeMenus);
-    window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("keyharbor:vault-data-synced", onBrowserSync);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       disposed = true;
@@ -291,13 +259,10 @@ export const useDashboardSession = (
       unsubscribeFocus();
       window.clearInterval(poll);
       window.clearInterval(clockTimer);
-      window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", closeMenus);
-      window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("keyharbor:vault-data-synced", onBrowserSync);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [
@@ -317,7 +282,6 @@ export const useDashboardSession = (
     projectsRef,
     readEpochRef,
     refreshRef,
-    searchRef,
     sessionActiveRef,
     sessionTransitionRef,
     setAccessTimes,

@@ -9,6 +9,7 @@ import type {
 import { requireSuccessfulResponse, runWithCleanup } from "./async-operation";
 import { i18n } from "./i18n";
 import { notificationManager } from "./notifications";
+import { ReconciliationTable } from "./reconciliation-table";
 import { Button } from "./ui/button";
 import { useConfirmation } from "./ui/confirmation";
 import {
@@ -19,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
+import { useVaultSession } from "./use-vault-session";
 
 type Plan = ReconciliationPlan & {
   reconciliationId: string;
@@ -45,7 +47,6 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
   const returnFocus = useRef<HTMLElement | null>(null);
   const mounted = useRef(false);
   const epoch = useRef(0);
-  const transitionId = useRef(-1);
   const session = useRef<VaultSessionSnapshot | null>(null);
   const resolving = useRef(false);
   const { confirm, confirmationDialog, cancelConfirmation } = useConfirmation();
@@ -55,9 +56,8 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
     setPlan(next);
   }, []);
 
-  useEffect(() => {
-    mounted.current = true;
-    const announce = (value: unknown) => {
+  const announce = useCallback(
+    (value: unknown) => {
       const next = planFrom(value);
       if (!next) {
         return;
@@ -75,63 +75,41 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
       shown.current.add(next.reconciliationId);
       setResolutionError("");
       updatePlan(next);
-    };
+    },
+    [updatePlan]
+  );
 
+  useVaultSession({
+    onChange: ({ snapshot, previous, vaultChanged }) => {
+      session.current = snapshot;
+      if (
+        snapshot.state !== "active" ||
+        (previous?.activeVaultId && vaultChanged)
+      ) {
+        epoch.current += 1;
+        shown.current.clear();
+        pending.current = [];
+        resolving.current = false;
+        updatePlan(null);
+        setBusy(false);
+        setResolutionError("");
+        cancelConfirmation();
+      }
+      if (snapshot.state === "active") {
+        for (const item of pending.current.splice(0)) {
+          announce(item);
+        }
+      }
+    },
+    onSnapshotError: () => {
+      pending.current = [];
+    },
+  });
+
+  useEffect(() => {
+    mounted.current = true;
     const offRequired =
       window.keyharbor.vault.onReconciliationRequired(announce);
-    const offState = window.keyharbor.vault.onSessionStateChanged(
-      (snapshot) => {
-        if (snapshot.transitionId < transitionId.current) {
-          return;
-        }
-        transitionId.current = snapshot.transitionId;
-        const previous = session.current;
-        session.current = snapshot;
-        if (
-          snapshot.state !== "active" ||
-          (previous?.activeVaultId &&
-            snapshot.activeVaultId !== previous.activeVaultId)
-        ) {
-          epoch.current += 1;
-          shown.current.clear();
-          pending.current = [];
-          resolving.current = false;
-          updatePlan(null);
-          setBusy(false);
-          setResolutionError("");
-          cancelConfirmation();
-        }
-        if (snapshot.state === "active") {
-          const queued = pending.current.splice(0);
-          for (const item of queued) {
-            announce(item);
-          }
-        }
-      }
-    );
-
-    let live = true;
-    (async () => {
-      try {
-        const snapshot = await window.keyharbor.vault.sessionSnapshot();
-        if (!live || snapshot.transitionId < transitionId.current) {
-          return;
-        }
-        transitionId.current = snapshot.transitionId;
-        session.current = snapshot;
-        if (snapshot.state === "active") {
-          const queued = pending.current.splice(0);
-          for (const item of queued) {
-            announce(item);
-          }
-        } else {
-          pending.current = [];
-        }
-      } catch {
-        pending.current = [];
-      }
-    })();
-
     const offFocus = window.keyharbor.onWindowFocusChanged((focused) => {
       const { current } = session;
       if (!focused || current?.state !== "active") {
@@ -181,7 +159,6 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
     };
     window.addEventListener("pagehide", onHide);
     return () => {
-      live = false;
       mounted.current = false;
       epoch.current += 1;
       session.current = null;
@@ -189,33 +166,13 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
       resolving.current = false;
       currentPlan.current = null;
       offRequired();
-      offState();
       offFocus();
       window.removeEventListener("pagehide", onHide);
       cancelConfirmation();
     };
-  }, [cancelConfirmation, updatePlan]);
+  }, [announce, cancelConfirmation]);
 
   const t = i18n.t.bind(i18n);
-
-  const summarize = (keys: string[] | null | undefined) => {
-    if (keys === null || keys === undefined) {
-      return t("vault.merge.notConfigured");
-    }
-    if (!keys.length) {
-      return t("vault.merge.noRequiredKeys");
-    }
-    const names = keys.slice(0, 8).join(", ");
-    const remainder = keys.length - 8;
-    const more =
-      remainder > 0
-        ? `, ${t("vault.merge.requiredKeysMore", { count: remainder })}`
-        : "";
-    return t("vault.merge.requiredKeysValue", {
-      count: keys.length,
-      keys: `${names}${more}`,
-    });
-  };
 
   const resolve = async (decision: "use_disk" | "keep_session") => {
     const activePlan = currentPlan.current;
@@ -322,12 +279,6 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
                 }
               }
             })();
-          } else if (
-            result.status === "resolved" ||
-            result.status === "merged"
-          ) {
-            updatePlan(null);
-            window.dispatchEvent(new Event("keyharbor:vault-data-synced"));
           } else {
             updatePlan(null);
           }
@@ -397,93 +348,7 @@ export const ReconciliationLayer = ({ children }: { children: ReactNode }) => {
               </DialogDescription>
             </DialogHeader>
 
-            <div className="lk-vault-merge-table-scroll">
-              <table className="lk-vault-merge-table">
-                <thead>
-                  <tr>
-                    {[
-                      "colProject",
-                      "colEnvironment",
-                      "colSecret",
-                      "colSession",
-                      "colDisk",
-                    ].map((key) => (
-                      <th key={key} scope="col">
-                        {t(`vault.merge.${key}`)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(plan.conflicts || []).map((conflict, index) => {
-                    const configuration =
-                      conflict.kind === "configurationBaseline";
-                    const sessionValue = configuration
-                      ? summarize(conflict.sessionRequiredKeys)
-                      : conflict.sessionPreview || "—";
-                    const diskValue = configuration
-                      ? summarize(conflict.diskRequiredKeys)
-                      : conflict.diskPreview || "—";
-                    const collision =
-                      conflict.reason === "environment_name_collision";
-                    const candidate = (
-                      name: string | undefined,
-                      id: string | undefined
-                    ) =>
-                      name
-                        ? `${name}${id ? ` (${id.slice(0, 8)})` : ""}`
-                        : t("vault.merge.defaultSelection");
-                    let environment;
-                    if (conflict.kind === "environment_default") {
-                      environment = t("vault.merge.defaultCandidates", {
-                        disk:
-                          conflict.diskEnvironmentName ||
-                          t("vault.merge.defaultSelection"),
-                        session:
-                          conflict.sessionEnvironmentName ||
-                          t("vault.merge.defaultSelection"),
-                      });
-                    } else if (collision) {
-                      environment = t("vault.merge.conflictCandidates", {
-                        disk: candidate(
-                          conflict.diskEnvironmentName,
-                          conflict.diskEnvironmentId
-                        ),
-                        session: candidate(
-                          conflict.sessionEnvironmentName,
-                          conflict.sessionEnvironmentId
-                        ),
-                      });
-                    } else {
-                      environment =
-                        conflict.environmentName ||
-                        conflict.environmentId ||
-                        t("vault.merge.projectLevel");
-                    }
-                    const detail = configuration
-                      ? t("vault.merge.requiredKeysLabel")
-                      : conflict.key || conflict.reason || "—";
-
-                    return (
-                      <tr
-                        className="lk-vault-merge-row-conflict"
-                        key={`${conflict.project || ""}:${environment}:${conflict.key || index}`}
-                      >
-                        <td>{conflict.project || "—"}</td>
-                        <td>{environment}</td>
-                        <td>{detail}</td>
-                        <td>
-                          <code>{sessionValue}</code>
-                        </td>
-                        <td>
-                          <code>{diskValue}</code>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ReconciliationTable conflicts={plan.conflicts || []} />
 
             <p className="lk-vault-merge-hint lk-muted">
               {t("vault.merge.explicitDecision")}

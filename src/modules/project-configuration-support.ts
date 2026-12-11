@@ -1,31 +1,30 @@
 import {
-  canonical,
+  assertSessionActive,
   describeTarget,
   randomHandle,
   remember,
+  reviewedSecretsUnchanged,
   safeError,
   sameTarget,
 } from "./env-text-import-support";
 import type { BoundaryValue, CodedError } from "./env-text-import-types";
-import { isStringValue } from "./env-text-import-validation";
+import { isStringValue, validTarget } from "./env-text-import-validation";
 import type {
   BaselineIdentity,
   ConfigCoordinatorState,
   ConfigTargetInput,
   ConfigurationFailure,
   ConfigurationReview,
-  ReviewBinding,
 } from "./project-configuration-types";
-import { validConfigTarget } from "./project-configuration-validation";
 import type {
   ReviewBaseline,
+  ReviewBaselineSnapshot,
   ReviewVault,
-  ReviewSession,
 } from "./review-contracts";
 
 export {
-  canonical,
   describeTarget,
+  describeTargetOrNull,
   publicTarget,
   randomHandle,
   remember,
@@ -99,20 +98,13 @@ export const sameBaselineIdentity = (
   left.exists === right.exists &&
   left.revision === right.revision;
 
-export const describeTargetOrNull = (
-  session: ReviewSession,
-  activeVault: ReviewVault | null,
+const currentBaselineOrNull = (
+  activeVault: ReviewVault,
   selector: BoundaryValue
-): ReviewBinding | null => {
-  if (!activeVault) {
-    return null;
-  }
+): ReviewBaselineSnapshot | null => {
   try {
-    const snapshot = activeVault.getProjectConfigurationBaseline(selector);
-    if (!snapshot.exists) {
-      return null;
-    }
-    return describeTarget(session, activeVault, selector, snapshot);
+    const current = activeVault.getProjectConfigurationBaseline(selector);
+    return current.exists ? current : null;
   } catch {
     return null;
   }
@@ -124,23 +116,18 @@ export const describeTargetOrNull = (
  * compared against another Environment.
  */
 export const sameBindingTarget = (
-  session: ReviewSession,
   activeVault: ReviewVault,
   selector: BoundaryValue,
   baselineIdentityValue: BaselineIdentity
 ): boolean => {
-  try {
-    const current = activeVault.getProjectConfigurationBaseline(selector);
-    if (!current.exists) {
-      return false;
-    }
-    return sameBaselineIdentity(
+  const current = currentBaselineOrNull(activeVault, selector);
+  return (
+    current !== null &&
+    sameBaselineIdentity(
       baselineIdentityValue,
       baselineIdentity(current.configurationBaseline)
-    );
-  } catch {
-    return false;
-  }
+    )
+  );
 };
 
 export const assertFresh: (
@@ -151,53 +138,45 @@ export const assertFresh: (
   if (review.generation !== state.generation) {
     throw safeError("CONFIGURATION_PREVIEW_INVALID");
   }
-  const sessionState = state.session.snapshot();
-  if (sessionState.state !== "active") {
-    throw safeError(
-      sessionState.state === "closing"
-        ? "VAULT_SESSION_CLOSING"
-        : "VAULT_SESSION_LOCKED"
-    );
-  }
+  assertSessionActive(state.session);
   if (!activeVault || activeVault.isLocked) {
     throw safeError("CONFIGURATION_TARGET_UNAVAILABLE");
   }
   // A target that no longer resolves (Vault switch, Project/Environment
   // deleted or recreated) is stale, never another Environment.
-  const currentTarget = describeTargetOrNull(
-    state.session,
-    activeVault,
-    review.selector
-  );
-  if (!currentTarget || !sameTarget(review.target, currentTarget)) {
+  const current = currentBaselineOrNull(activeVault, review.selector);
+  if (
+    !current ||
+    current.incarnation !== review.incarnation ||
+    !sameBaselineIdentity(
+      review.baselineIdentity,
+      baselineIdentity(current.configurationBaseline)
+    )
+  ) {
     throw safeError("CONFIGURATION_STALE");
   }
-  const bindingIdentity = sameBindingTarget(
-    state.session,
-    activeVault,
-    review.selector,
-    review.baselineIdentity
-  );
-  if (!bindingIdentity) {
+  let currentTarget;
+  try {
+    currentTarget = describeTarget(
+      state.session,
+      activeVault,
+      review.selector,
+      current
+    );
+  } catch {
     throw safeError("CONFIGURATION_STALE");
   }
-  const current = activeVault.getProjectConfigurationBaseline(review.selector);
-  if (!current.exists || current.incarnation !== review.incarnation) {
+  if (!sameTarget(review.target, currentTarget)) {
     throw safeError("CONFIGURATION_STALE");
   }
+  const reviewedKeys = Object.keys(review.secrets);
   const snapshot = activeVault.getImportProjectSnapshot(
     review.selector,
-    Object.keys(review.secrets)
+    reviewedKeys
   );
   if (
     !snapshot.exists ||
-    Object.keys(review.secrets).some(
-      (key) =>
-        canonical(
-          // SAFETY: freshness compares canonical Vault snapshots; both sides are internal validated records.
-          (snapshot.secrets as Record<string, BoundaryValue>)[key]
-        ) !== canonical(review.secrets[key])
-    )
+    !reviewedSecretsUnchanged(snapshot.secrets, review.secrets, reviewedKeys)
   ) {
     throw safeError("CONFIGURATION_STALE");
   }
@@ -218,7 +197,7 @@ export const captureBinding = async (
   state: ConfigCoordinatorState,
   target: ConfigTargetInput
 ): Promise<{ success: true; binding: string } | ConfigurationFailure> => {
-  if (!validConfigTarget(target)) {
+  if (!validTarget(target)) {
     return failure(
       "CONFIGURATION_INVALID_TARGET",
       "Choose a valid Project and Environment."

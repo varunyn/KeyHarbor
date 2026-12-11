@@ -104,6 +104,8 @@ const validateStoredBaseline = (
   };
 };
 
+const isRequiredKeyName = (key: string): boolean => SHELL_IDENTIFIER.test(key);
+
 const normalizeRequiredKeys = (requiredKeys: unknown): string[] => {
   if (
     !isUnknownArray(requiredKeys) ||
@@ -135,6 +137,7 @@ const createBaseline = (
 
 const ProjectConfigurationBaseline = {
   createBaseline,
+  isRequiredKeyName,
   normalizeRequiredKeys,
   validateStoredBaseline,
 };

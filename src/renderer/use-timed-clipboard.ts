@@ -37,13 +37,6 @@ export const useTimedClipboard = (options: UseTimedClipboardOptions = {}) => {
     [clearClipboard, timeoutMs]
   );
 
-  const cancelAutoClear = useCallback(() => {
-    if (clipboardTimer.current) {
-      window.clearTimeout(clipboardTimer.current);
-      clipboardTimer.current = null;
-    }
-  }, []);
-
   useEffect(
     () => () => {
       if (clipboardTimer.current) {
@@ -56,7 +49,6 @@ export const useTimedClipboard = (options: UseTimedClipboardOptions = {}) => {
   );
 
   return {
-    cancelAutoClear,
     clearClipboard,
     copyWithAutoClear,
   };

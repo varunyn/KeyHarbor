@@ -4,7 +4,7 @@ import path from "node:path";
 import { app } from "electron";
 
 const escapeRegExp = (value: string): string =>
-  String(value).replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\class I18n {");
+  String(value).replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 const isString = (value: unknown): value is string => typeof value === "string";
 

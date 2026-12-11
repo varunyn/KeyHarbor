@@ -76,7 +76,9 @@ test("Home discovery groups exact folders, preserves names and templates, and ne
   const b = found.discovery.folders.find((folder) => folder.path === "B");
   assert.ok(b);
   const destination = await target(b.suggestedName);
-  const stagedB = await coordinator.stageFolderChoice(destination, b.id);
+  const stagedB = await coordinator.stageFolderChoices([
+    { choiceId: b.id, target: destination },
+  ]);
   assert.ok(stagedB.success);
   coordinator.clear({ preserveFolderHandoff: true });
   const resumed = await coordinator.resumeFolder(destination);
@@ -107,7 +109,9 @@ test("Home discovery groups exact folders, preserves names and templates, and ne
   );
   assert.ok(c);
   const cTarget = await target(c.suggestedName);
-  const stagedC = await coordinator.stageFolderChoice(cTarget, c.id);
+  const stagedC = await coordinator.stageFolderChoices([
+    { choiceId: c.id, target: cTarget },
+  ]);
   assert.ok(stagedC.success);
   coordinator.clear({ preserveFolderHandoff: true });
   const cScan = await coordinator.resumeFolder(cTarget);
@@ -122,29 +126,31 @@ test("Home choices reject forged handles, rescans, cleared sessions and changed 
   const { coordinator, root, target } = await fixture(t);
   const first = await target("first");
   const second = await target("second");
-  const forged = await coordinator.stageFolderChoice(first, "../C");
+  const forged = await coordinator.stageFolderChoices([
+    { choiceId: "../C", target: first },
+  ]);
   assert.equal(forged.success, false);
   const found = await coordinator.discoverFolder(root);
   assert.ok(found.success);
   const oldChoice = found.discovery.folders[0].id;
   const rescanned = await coordinator.discoverFolder(root);
   assert.ok(rescanned.success);
-  const stale = await coordinator.stageFolderChoice(first, oldChoice);
+  const stale = await coordinator.stageFolderChoices([
+    { choiceId: oldChoice, target: first },
+  ]);
   assert.equal(stale.success, false);
-  const staged = await coordinator.stageFolderChoice(
-    first,
-    rescanned.discovery.folders[0].id
-  );
+  const staged = await coordinator.stageFolderChoices([
+    { choiceId: rescanned.discovery.folders[0].id, target: first },
+  ]);
   assert.ok(staged.success);
   const changed = await coordinator.resumeFolder(second);
   assert.equal(changed.success, false);
   const current = await coordinator.discoverFolder(root);
   assert.ok(current.success);
   coordinator.clear();
-  const cleared = await coordinator.stageFolderChoice(
-    first,
-    current.discovery.folders[0].id
-  );
+  const cleared = await coordinator.stageFolderChoices([
+    { choiceId: current.discovery.folders[0].id, target: first },
+  ]);
   assert.equal(cleared.success, false);
 });
 
@@ -284,4 +290,42 @@ test("the next Project is rejected if its captured identity was replaced", async
   const advanced = await coordinator.nextFolder(current.scan.scanId);
   assert.equal(advanced.success, false);
   assert.equal(coordinator._folders.queue.length, 0);
+});
+
+test("home folder handoff survives navigation once and rejects changed targets, cleared sessions, or expiry", async (t) => {
+  const { coordinator, root, target } = await fixture(t);
+  const first = await target("first");
+  const second = await target("second");
+  const stage = async () => {
+    const found = await coordinator.discoverFolder(root);
+    assert.ok(found.success);
+    const choice = found.discovery.folders.find(
+      (folder) => folder.path === "C"
+    );
+    assert.ok(choice);
+    return coordinator.stageFolderChoices([
+      { choiceId: choice.id, target: first },
+    ]);
+  };
+  const staged = await stage();
+  assert.ok(staged.success);
+  coordinator.clear({ preserveFolderHandoff: true });
+  const scan = await coordinator.resumeFolder(first);
+  assert.ok(scan.success);
+  assert.equal(scan.scan.files.length, 1);
+  assert.equal(JSON.stringify(scan).includes("private-"), false);
+  const consumed = await coordinator.resumeFolder(first);
+  assert.equal(consumed.success, false);
+  await stage();
+  const changed = await coordinator.resumeFolder(second);
+  assert.equal(changed.success, false);
+  await stage();
+  coordinator.clear();
+  const cleared = await coordinator.resumeFolder(first);
+  assert.equal(cleared.success, false);
+  await stage();
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 120_001);
+  const expired = await coordinator.resumeFolder(first);
+  assert.equal(expired.success, false);
 });

@@ -50,8 +50,6 @@ export const isIconName = (name: string): name is keyof typeof ICON_MAP =>
 export const TONE_CLASSES = {
   "text-destructive": "text-destructive",
   "text-warning": "text-warning",
-  "tone-amber": "text-warning",
-  "tone-red": "text-destructive",
 } satisfies Record<string, string>;
 
 export const isToneName = (tone: string): tone is keyof typeof TONE_CLASSES =>

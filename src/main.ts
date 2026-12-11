@@ -1,6 +1,11 @@
 import { showDesktopApproval } from "./modules/approval-window";
 import type { ApprovalRequest } from "./modules/approval-window";
 import {
+  cliEnvironmentFor,
+  installCliOnLaunch,
+  registerCliIpc,
+} from "./modules/cli-installer";
+import {
   createSettingsStore,
   normalizeSettings,
 } from "./modules/desktop-settings";
@@ -9,6 +14,7 @@ import {
   updateMacWindowMaterial,
 } from "./modules/mac-window";
 import { sessionErrorResponse } from "./modules/project-bridge-support";
+import { newVaultPasswordFailure } from "./modules/vault-password-policy";
 import { WindowCloseController } from "./modules/window-close-controller";
 import type {
   CloseBehavior,
@@ -120,6 +126,7 @@ const { load: loadSettings, save: saveSettings } =
   createSettingsStore(KEYHARBOR_DIR);
 const TOUCH_ID_CREDENTIAL_FILE = path.join(KEYHARBOR_DIR, "touch-id-key.enc");
 const RECOVERY_DIR = path.join(KEYHARBOR_DIR, "recovery");
+const CLI_SCRIPT_PATH = path.join(__dirname, "..", "cli", "keyharbor.js");
 
 const openExternalSafely = (rawUrl: string) => {
   try {
@@ -136,8 +143,7 @@ const openExternalSafely = (rawUrl: string) => {
 const getThemeBackgroundColor = (shouldUseDarkColors: boolean): string =>
   shouldUseDarkColors ? "#1a1a1a" : "#f8fafc";
 
-const applyTheme = (theme: AppTheme) => {
-  nativeTheme.themeSource = theme;
+const broadcastTheme = (theme: AppTheme) => {
   const { shouldUseDarkColors } = nativeTheme;
   const bg = getThemeBackgroundColor(shouldUseDarkColors);
   for (const win of BrowserWindow.getAllWindows()) {
@@ -154,6 +160,20 @@ const applyTheme = (theme: AppTheme) => {
       });
     } catch {
       // Best-effort desktop cleanup must not replace the primary action result.
+    }
+  }
+};
+
+const applyTheme = (theme: AppTheme) => {
+  nativeTheme.themeSource = theme;
+  broadcastTheme(theme);
+};
+
+/** Tells every window to reload Vault data after a disk merge or resolution. */
+const broadcastVaultDataSynced = () => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send("vault:data-synced");
     }
   }
 };
@@ -274,19 +294,8 @@ const showApprovalDialog = (
   });
 
 const ensureHttpServerStarted = async () => {
-  if (!vaultManager || !logger) {
-    return;
-  }
-
-  if (!httpServer) {
-    httpServer = new HttpServer(vaultManager, logger, vaultSession);
-    httpServer.setApprovalCallback(showApprovalDialog);
-    if (agentProxyCoordinator) {
-      httpServer.bindAgentProxy(agentProxyCoordinator);
-    }
-  }
-
-  if (httpServer.server) {
+  // initializeApp creates the server; start it only once.
+  if (!httpServer || httpServer.server) {
     return;
   }
 
@@ -847,6 +856,15 @@ const initializeApp = () => {
   const recoveryStore = new VaultRecoveryStore(RECOVERY_DIR);
   vaultManager = new VaultManager(KEYHARBOR_DIR, { recoveryStore });
   vaultManager.init();
+  // Periodic disk sync can merge external changes; renderers must reload them.
+  const syncAllVaults = vaultManager.syncAllVaults.bind(vaultManager);
+  vaultManager.syncAllVaults = async () => {
+    const results = await syncAllVaults();
+    if (results.some((result) => result.didSync)) {
+      broadcastVaultDataSynced();
+    }
+    return results;
+  };
 
   touchIdUnlock = new TouchIdUnlock({
     credentialPath: TOUCH_ID_CREDENTIAL_FILE,
@@ -867,11 +885,7 @@ const initializeApp = () => {
       updateTrayMenu();
       if (snapshot.state !== "active") {
         agentProxyCoordinator?.clear();
-      }
-      if (snapshot.state !== "active") {
         envTextImportCoordinator?.clear();
-      }
-      if (snapshot.state !== "active") {
         projectConfigurationCoordinator?.clear();
       }
       if (!mainWindow || mainWindow.isDestroyed()) {
@@ -880,7 +894,6 @@ const initializeApp = () => {
       try {
         mainWindow.webContents.send("vault:session-state-changed", snapshot);
         if (snapshot.state === "locked") {
-          mainWindow.webContents.send("vault:locked");
           loadRendererPage(mainWindow, "lock.html");
         }
       } catch {
@@ -994,69 +1007,9 @@ const initializeApp = () => {
 
   refreshUpdatePolling();
 
-  try {
-    const cliPath = path.join(__dirname, "..", "cli", "keyharbor.js");
-
-    if (fs.existsSync(cliPath)) {
-      if (os.platform() !== "win32") {
-        try {
-          fs.chmodSync(cliPath, "755");
-        } catch {
-          // Best-effort desktop cleanup must not replace the primary action result.
-        }
-      }
-
-      try {
-        const createStandaloneCli = (cliJsPath, electronPath) => {
-          if (os.platform() === "win32") {
-            return `@echo off
-set ELECTRON_RUN_AS_NODE=1
-"${electronPath}" "${cliJsPath}" %*`;
-          }
-          return `#!/bin/bash
-ELECTRON_RUN_AS_NODE=1 "${electronPath}" "${cliJsPath}" "$@"`;
-        };
-
-        const homeDir = os.homedir();
-        const targetDir =
-          os.platform() === "win32"
-            ? path.join(homeDir, "bin")
-            : path.join(homeDir, ".local", "bin");
-
-        if (!fs.existsSync(targetDir)) {
-          fs.mkdirSync(targetDir, { recursive: true });
-        }
-
-        const targetPath = path.join(
-          targetDir,
-          os.platform() === "win32" ? "keyharbor.cmd" : "keyharbor"
-        );
-        const standaloneContent = createStandaloneCli(
-          cliPath,
-          process.execPath
-        );
-
-        fs.writeFileSync(targetPath, standaloneContent);
-
-        if (os.platform() !== "win32") {
-          fs.chmodSync(targetPath, "755");
-        }
-      } catch {
-        // Best-effort desktop cleanup must not replace the primary action result.
-      }
-    }
-  } catch {
-    // Best-effort desktop cleanup must not replace the primary action result.
+  if (!settings.cliUninstalledByUser) {
+    installCliOnLaunch(cliEnvironmentFor(CLI_SCRIPT_PATH));
   }
-};
-
-const reconciliationError = (value: unknown) => {
-  const error = value as { message?: string; code?: string } | null;
-  return {
-    error: error?.message || String(error),
-    success: false,
-    ...(error?.code ? { code: error.code } : {}),
-  };
 };
 
 const setupIpcHandlers = () => {
@@ -1069,8 +1022,6 @@ const setupIpcHandlers = () => {
     ipcMain,
     logger,
     session: vaultSession,
-    showApprovalDialog,
-    vaultManager,
   });
   registerProjectTransferIpc({
     dialog,
@@ -1111,6 +1062,10 @@ const setupIpcHandlers = () => {
     configurationIpc.attachWindowCleanup;
 
   ipcMain.handle("vault:setup", async (event, password) => {
+    const passwordFailure = newVaultPasswordFailure(password);
+    if (passwordFailure) {
+      return passwordFailure;
+    }
     try {
       const opened = await vaultSession.open({
         credential: password,
@@ -1120,11 +1075,7 @@ const setupIpcHandlers = () => {
       const result = await completePendingRecovery(opened);
       return { success: result.state === "active", ...result };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1160,11 +1111,7 @@ const setupIpcHandlers = () => {
 
       return { success: result.state === "active", ...result };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1173,11 +1120,7 @@ const setupIpcHandlers = () => {
       const result = await lockVault("manual");
       return { success: result.state === "locked", ...result };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1190,28 +1133,24 @@ const setupIpcHandlers = () => {
         ? { success: true }
         : { error: "Incorrect password", success: false };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
   ipcMain.handle(
     "vault:changePassword",
     async (event, currentPassword, newPassword) => {
+      const passwordFailure = newVaultPasswordFailure(newPassword);
+      if (passwordFailure) {
+        return passwordFailure;
+      }
       try {
         await vaultSession.withActiveSession(({ security }) =>
           security.changePassword(currentPassword, newPassword)
         );
         return { success: true };
       } catch (error) {
-        return {
-          error: error.message,
-          success: false,
-          ...(error.code ? { code: error.code } : {}),
-        };
+        return sessionErrorResponse(error);
       }
     }
   );
@@ -1242,11 +1181,7 @@ const setupIpcHandlers = () => {
         ...result,
       };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1257,11 +1192,7 @@ const setupIpcHandlers = () => {
       );
       return { data, success: true };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1274,11 +1205,15 @@ const setupIpcHandlers = () => {
       projectConfigurationCoordinator.clear();
       return { success: true };
     } catch (error) {
-      return { error: error.message, success: false };
+      return sessionErrorResponse(error);
     }
   });
 
   ipcMain.handle("vault:create", async (event, name, folderPath, password) => {
+    const passwordFailure = newVaultPasswordFailure(password);
+    if (passwordFailure) {
+      return passwordFailure;
+    }
     try {
       const result = await vaultSession.withActiveSession(({ vaults }) =>
         vaults.create(name, folderPath, password)
@@ -1287,7 +1222,7 @@ const setupIpcHandlers = () => {
       projectConfigurationCoordinator.clear();
       return { data: result, success: true };
     } catch (error) {
-      return { error: error.message, success: false };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1300,7 +1235,7 @@ const setupIpcHandlers = () => {
       projectConfigurationCoordinator.clear();
       return { data: result, success: true };
     } catch (error) {
-      return { error: error.message, success: false };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1311,11 +1246,7 @@ const setupIpcHandlers = () => {
       );
       return { success: true };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1326,11 +1257,7 @@ const setupIpcHandlers = () => {
       );
       return { success: true };
     } catch (error) {
-      return {
-        error: error.message,
-        success: false,
-        ...(error.code ? { code: error.code } : {}),
-      };
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1421,25 +1348,6 @@ const setupIpcHandlers = () => {
     return { success: true };
   });
 
-  // Preserve the IPC handler's Promise API while its current work remains synchronous.
-  // eslint-disable-next-line require-await
-  ipcMain.handle("app:quit", async () => {
-    isQuitting = true;
-    void shutdownCoordinator?.requestQuit();
-    return { success: true };
-  });
-
-  ipcMain.handle("vault:save", async () => {
-    try {
-      await vaultSession.withActiveSession(({ activeVault }) =>
-        activeVault.saveNow()
-      );
-      return { success: true };
-    } catch (error) {
-      return sessionErrorResponse(error);
-    }
-  });
-
   const reconciliationOrigins = new Set([
     "save",
     "periodic",
@@ -1460,9 +1368,12 @@ const setupIpcHandlers = () => {
       const result = await vaultSession.withActiveSession(({ activeVault }) =>
         activeVault.reconcileExternalChange({ origin })
       );
+      if (result.status === "merged") {
+        broadcastVaultDataSynced();
+      }
       return { success: true, ...result };
     } catch (error) {
-      return reconciliationError(error);
+      return sessionErrorResponse(error);
     }
   });
 
@@ -1488,414 +1399,22 @@ const setupIpcHandlers = () => {
         const result = await vaultSession.withActiveSession(({ activeVault }) =>
           activeVault.resolveReconciliation({ decision, reconciliationId })
         );
+        if (result.status === "resolved") {
+          broadcastVaultDataSynced();
+        }
         return { success: true, ...result };
       } catch (error) {
-        return reconciliationError(error);
+        return sessionErrorResponse(error);
       }
     }
   );
 
-  // Preserve the IPC handler's Promise API while its current work remains synchronous.
-  // eslint-disable-next-line require-await
-  ipcMain.handle("cli:install", async () => {
-    try {
-      const cliPath = path.join(__dirname, "..", "cli", "keyharbor.js");
-      if (!fs.existsSync(cliPath)) {
-        return {
-          error: i18n
-            ? i18n.t("cli.errors.fileNotFound")
-            : "CLI file not found",
-          success: false,
-        };
-      }
-
-      if (os.platform() !== "win32") {
-        try {
-          fs.chmodSync(cliPath, "755");
-        } catch {
-          // Best-effort desktop cleanup must not replace the primary action result.
-        }
-      }
-
-      const createCliScript = (electronPath) =>
-        os.platform() === "win32"
-          ? `@echo off\nset ELECTRON_RUN_AS_NODE=1\n"${electronPath}" "${cliPath}" %*`
-          : `#!/bin/bash\nELECTRON_RUN_AS_NODE=1 "${electronPath}" "${cliPath}" "$@"`;
-
-      const homeDir = os.homedir();
-      const collectInstallPaths = () => {
-        const installPaths =
-          os.platform() === "win32"
-            ? [
-                path.join(
-                  process.env.LOCALAPPDATA ||
-                    path.join(homeDir, "AppData", "Local"),
-                  "Microsoft",
-                  "WindowsApps"
-                ),
-                path.join(
-                  process.env.APPDATA ||
-                    path.join(homeDir, "AppData", "Roaming"),
-                  "npm"
-                ),
-                path.join(homeDir, "bin"),
-              ]
-            : [path.join(homeDir, ".local", "bin")];
-
-        const pathEnv = process.env.PATH || "";
-        const pathSeparator = os.platform() === "win32" ? ";" : ":";
-        for (const dir of pathEnv.split(pathSeparator)) {
-          if (
-            dir &&
-            fs.existsSync(dir) &&
-            dir.includes(homeDir) &&
-            !installPaths.includes(dir)
-          ) {
-            installPaths.push(dir);
-          }
-        }
-
-        return installPaths;
-      };
-      const installPaths = collectInstallPaths();
-      const configureShellPath = (targetPath: string, pathInfo: string) => {
-        try {
-          const shellHomeDir = os.homedir();
-          const shellConfigs = [
-            path.join(shellHomeDir, ".zshrc"),
-            path.join(shellHomeDir, ".bashrc"),
-            path.join(shellHomeDir, ".bash_profile"),
-            path.join(shellHomeDir, ".profile"),
-          ];
-
-          const localBinPath = path.join(shellHomeDir, ".local", "bin");
-          const pathLine = `\n# KeyHarbor CLI\nexport PATH="$PATH:${localBinPath}"\n`;
-
-          let configFileUpdated = false;
-
-          for (const configPath of shellConfigs) {
-            try {
-              if (fs.existsSync(configPath)) {
-                const content = fs.readFileSync(configPath, "utf-8");
-
-                if (!content.includes(localBinPath)) {
-                  fs.appendFileSync(configPath, pathLine);
-                }
-                configFileUpdated = true;
-                break;
-              }
-            } catch {
-              continue;
-            }
-          }
-
-          if (configFileUpdated) {
-            return {
-              message: i18n
-                ? i18n.t("cli.install.success")
-                : "CLI installed successfully.",
-              success: true,
-            };
-          }
-          try {
-            const defaultConfig =
-              os.platform() === "darwin" ? ".zshrc" : ".bashrc";
-            const configPath = path.join(shellHomeDir, defaultConfig);
-
-            fs.writeFileSync(configPath, `${pathLine.trim()}\n`);
-            return {
-              message: i18n
-                ? i18n.t("cli.install.success")
-                : "CLI installed successfully.",
-              success: true,
-            };
-          } catch {
-            return {
-              message: i18n
-                ? i18n.t("cli.install.successPathSetupFailed")
-                : "CLI installed successfully. But terminal setup failed. Please add ~/.local/bin to your PATH manually.",
-              success: true,
-            };
-          }
-        } catch {
-          return {
-            message: i18n
-              ? i18n.t("cli.install.successAtPathSetupFailed", {
-                  path: targetPath,
-                })
-              : `CLI installed successfully${pathInfo}. But terminal setup failed. Please add ~/.local/bin to your PATH manually.`,
-            success: true,
-          };
-        }
-      };
-
-      for (const dir of installPaths) {
-        try {
-          if (!fs.existsSync(dir)) {
-            if (dir === path.join(homeDir, ".local", "bin")) {
-              fs.mkdirSync(dir, { recursive: true });
-            } else {
-              continue;
-            }
-          }
-
-          const testFile = path.join(dir, ".keyharbor-test");
-          fs.writeFileSync(testFile, "test");
-          fs.unlinkSync(testFile);
-
-          const cliName =
-            os.platform() === "win32" ? "keyharbor.cmd" : "keyharbor";
-          const targetPath = path.join(dir, cliName);
-
-          if (fs.existsSync(targetPath)) {
-            fs.unlinkSync(targetPath);
-          }
-
-          fs.writeFileSync(targetPath, createCliScript(process.execPath));
-
-          try {
-            fs.chmodSync(targetPath, "755");
-          } catch {
-            // Best-effort desktop cleanup must not replace the primary action result.
-          }
-
-          const pathInfo = ` at ${targetPath}`;
-
-          if (os.platform() !== "win32") {
-            return configureShellPath(targetPath, pathInfo);
-          }
-
-          return {
-            message: i18n
-              ? i18n.t("cli.install.successAt", { path: targetPath })
-              : `CLI installed successfully${pathInfo}`,
-            success: true,
-          };
-        } catch {
-          continue;
-        }
-      }
-
-      return {
-        error: i18n
-          ? i18n.t("cli.errors.noSuitablePath")
-          : "CLI installation failed: Cannot find suitable path",
-        success: false,
-      };
-    } catch (error) {
-      return { error: error.message, success: false };
-    }
-  });
-
-  // Preserve the IPC handler's Promise API while its current work remains synchronous.
-  // eslint-disable-next-line require-await
-  ipcMain.handle("cli:check", async () => {
-    try {
-      const checkCliInPath = () => {
-        try {
-          const pathEnv = process.env.PATH || "";
-          const pathSeparator = os.platform() === "win32" ? ";" : ":";
-          const pathDirs = pathEnv.split(pathSeparator);
-
-          if (os.platform() !== "win32") {
-            const localBinPath = path.join(os.homedir(), ".local", "bin");
-            if (!pathDirs.includes(localBinPath)) {
-              pathDirs.push(localBinPath);
-            }
-          }
-
-          const cliNames =
-            os.platform() === "win32"
-              ? ["keyharbor.cmd", "keyharbor.bat", "keyharbor.exe", "keyharbor"]
-              : ["keyharbor"];
-
-          for (const dir of pathDirs) {
-            if (!dir || !fs.existsSync(dir)) {
-              continue;
-            }
-
-            for (const cliName of cliNames) {
-              const cliPath = path.join(dir, cliName);
-              if (fs.existsSync(cliPath)) {
-                return { installed: true, path: cliPath };
-              }
-            }
-          }
-
-          return { installed: false };
-        } catch {
-          return { installed: false };
-        }
-      };
-
-      return checkCliInPath();
-    } catch {
-      return { installed: false };
-    }
-  });
-
-  // Preserve the IPC handler's Promise API while its current work remains synchronous.
-  // eslint-disable-next-line require-await
-  ipcMain.handle("cli:uninstall", async () => {
-    try {
-      const findAndRemoveCli = () => {
-        try {
-          const pathEnv = process.env.PATH || "";
-          const pathSeparator = os.platform() === "win32" ? ";" : ":";
-          const pathDirs = pathEnv.split(pathSeparator);
-
-          if (os.platform() !== "win32") {
-            const localBinPath = path.join(os.homedir(), ".local", "bin");
-            if (!pathDirs.includes(localBinPath)) {
-              pathDirs.push(localBinPath);
-            }
-          }
-
-          const cliNames =
-            os.platform() === "win32"
-              ? ["keyharbor.cmd", "keyharbor.bat", "keyharbor.exe", "keyharbor"]
-              : ["keyharbor"];
-
-          const isUsableDirectory = (dir: string) =>
-            Boolean(dir) && fs.existsSync(dir);
-          let removed = false;
-          const removedPaths: string[] = [];
-
-          for (const dir of pathDirs) {
-            if (!isUsableDirectory(dir)) {
-              continue;
-            }
-
-            for (const cliName of cliNames) {
-              const cliPath = path.join(dir, cliName);
-              if (fs.existsSync(cliPath)) {
-                try {
-                  fs.unlinkSync(cliPath);
-                  removed = true;
-                  removedPaths.push(cliPath);
-                  console.log(`Removed CLI from: ${cliPath}`);
-                } catch (error) {
-                  console.log(`Failed to remove ${cliPath}: ${error.message}`);
-                }
-              }
-            }
-          }
-
-          if (os.platform() === "win32") {
-            const extraDirs = [
-              path.join(
-                process.env.LOCALAPPDATA ||
-                  path.join(os.homedir(), "AppData", "Local"),
-                "Microsoft",
-                "WindowsApps"
-              ),
-              path.join(
-                process.env.APPDATA ||
-                  path.join(os.homedir(), "AppData", "Roaming"),
-                "npm"
-              ),
-            ];
-
-            for (const dir of extraDirs) {
-              if (!fs.existsSync(dir)) {
-                continue;
-              }
-
-              for (const cliName of [
-                "keyharbor.cmd",
-                "keyharbor.bat",
-                "keyharbor.ps1",
-              ]) {
-                const cliPath = path.join(dir, cliName);
-                if (fs.existsSync(cliPath)) {
-                  try {
-                    fs.unlinkSync(cliPath);
-                    removed = true;
-                    removedPaths.push(cliPath);
-                    console.log(`Removed CLI from: ${cliPath}`);
-                  } catch (error) {
-                    console.log(
-                      `Failed to remove ${cliPath}: ${error.message}`
-                    );
-                  }
-                }
-              }
-            }
-          }
-
-          return { removed, removedPaths };
-        } catch (error) {
-          console.log(`Error during CLI removal: ${error.message}`);
-          return { removed: false, removedPaths: [] };
-        }
-      };
-
-      const removeFromPath = () => {
-        if (os.platform() === "win32") {
-          return { modifiedConfigs: [], pathRemoved: false };
-        }
-
-        try {
-          const homeDir = os.homedir();
-          const shellConfigs = [
-            path.join(homeDir, ".zshrc"),
-            path.join(homeDir, ".bashrc"),
-            path.join(homeDir, ".bash_profile"),
-            path.join(homeDir, ".profile"),
-          ];
-
-          const localBinPath = path.join(homeDir, ".local", "bin");
-          let pathRemoved = false;
-          const modifiedConfigs: string[] = [];
-
-          for (const configPath of shellConfigs) {
-            try {
-              if (fs.existsSync(configPath)) {
-                let content = fs.readFileSync(configPath, "utf-8");
-
-                const lines = content.split("\n");
-                const filteredLines = lines.filter(
-                  (line) =>
-                    !line.includes(localBinPath) &&
-                    !line.includes("# KeyHarbor CLI")
-                );
-
-                if (lines.length !== filteredLines.length) {
-                  content = filteredLines
-                    .join("\n")
-                    .replaceAll(/\n{3,}/gu, "\n\n");
-                  fs.writeFileSync(configPath, content);
-                  pathRemoved = true;
-                  modifiedConfigs.push(path.basename(configPath));
-                }
-              }
-            } catch {
-              continue;
-            }
-          }
-
-          return { modifiedConfigs, pathRemoved };
-        } catch {
-          return { modifiedConfigs: [], pathRemoved: false };
-        }
-      };
-
-      const result = findAndRemoveCli();
-      const pathResult = removeFromPath();
-
-      const removedAnything = result.removed || pathResult.pathRemoved;
-      const messageKey = removedAnything
-        ? "cli.uninstall.success"
-        : "cli.uninstall.notFound";
-      const fallbackMessage = removedAnything
-        ? "CLI uninstalled successfully."
-        : "CLI not found. Already uninstalled or not installed.";
-      const message = i18n ? i18n.t(messageKey) : fallbackMessage;
-
-      return { message, success: true };
-    } catch (error) {
-      return { error: error.message, success: false };
-    }
+  registerCliIpc({
+    environment: () => cliEnvironmentFor(CLI_SCRIPT_PATH),
+    ipcMain,
+    loadSettings,
+    saveSettings,
+    translate: (key, replacements) => i18n?.t(key, replacements) ?? key,
   });
 
   ipcMain.handle("i18n:getTranslations", () => {
@@ -2042,6 +1561,7 @@ const setupIpcHandlers = () => {
         ...currentSettings.autoLock,
         ...safeNewAutoLock,
       },
+      cliUninstalledByUser: currentSettings.cliUninstalledByUser,
       touchIdUnlockEnabled: currentSettings.touchIdUnlockEnabled,
     });
     const saveResult = saveSettings(mergedSettings);
@@ -2188,27 +1708,7 @@ app.whenReady().then(async () => {
   const initialSettings = loadSettings();
   applyTheme(initialSettings.theme);
 
-  nativeTheme.on("updated", () => {
-    const settings = loadSettings();
-    const { shouldUseDarkColors } = nativeTheme;
-    const bg = getThemeBackgroundColor(shouldUseDarkColors);
-    for (const win of BrowserWindow.getAllWindows()) {
-      try {
-        if (win === mainWindow && process.platform === "darwin") {
-          updateMacWindowMaterial(win);
-        } else {
-          win.setBackgroundColor(bg);
-        }
-        win.webContents.send("theme:changed", {
-          macWindowMaterial: getMacWindowMaterial(win),
-          shouldUseDarkColors,
-          theme: settings.theme,
-        });
-      } catch {
-        // Best-effort desktop cleanup must not replace the primary action result.
-      }
-    }
-  });
+  nativeTheme.on("updated", () => broadcastTheme(loadSettings().theme));
 
   try {
     const { default: contextMenu } = await import("electron-context-menu");

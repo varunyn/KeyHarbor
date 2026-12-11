@@ -15,7 +15,7 @@ export type Modal =
   | "history"
   | null;
 
-export const INITIAL_SECRET_DRAFT: SecretDraft = {
+const INITIAL_SECRET_DRAFT: SecretDraft = {
   description: "",
   expires: "",
   key: "",
@@ -48,12 +48,13 @@ export interface ProjectScreenState {
   rawPassword: string;
   history: SecretHistory | null;
   historyLoading: boolean;
-  historyShown: Record<number, boolean>;
+  /** Revealed history rows mapped to the time they hide again. */
+  historyShown: Record<number, number>;
   restoreArmed: number | null;
   reveal: { key: string; remaining: number } | null;
 }
 
-export const remainingReveal = (
+const remainingReveal = (
   current: { key: string; remaining: number } | null
 ): { key: string; remaining: number } | null => {
   if (current && current.remaining > 1) {
@@ -102,19 +103,13 @@ export type ProjectScreenAction =
   | { type: "SET_MENU"; menu: string | null }
   | { type: "SET_ROW_MENU"; key: string; open: boolean }
   | { type: "SET_INSPECTOR_OPEN"; open: boolean }
-  | { type: "SET_CHECKLIST_OPEN"; open: boolean }
   | { type: "TOGGLE_CHECKLIST" }
   | { type: "SET_OVERLAY_MODE"; overlayMode: boolean }
-  | { type: "SELECT_SECRET"; key: string; openInspector?: boolean }
-  | { type: "CLOSE_PANELS" }
-  | { type: "RESET_FILTERS" }
   | { type: "SET_MODAL"; modal: Modal }
-  | { type: "OPEN_MODAL"; modal: Modal; actionKey?: string }
   | { type: "CLOSE_MODAL" }
   | { type: "SET_ACTION_BUSY"; busy: boolean }
   | { type: "SET_ACTION_KEY"; key: string }
   | { type: "SET_SECRET_DRAFT"; draft: SecretDraft }
-  | { type: "UPDATE_SECRET_DRAFT"; patch: Partial<SecretDraft> }
   | { type: "SET_FIELD_ERRORS"; errors: Record<string, string> }
   | { type: "SET_DUPLICATE_TARGET"; target: string }
   | { type: "SET_DUPLICATE_ENVIRONMENT_ID"; id: string }
@@ -126,14 +121,14 @@ export type ProjectScreenAction =
   | { type: "SET_RAW_PASSWORD"; password: string }
   | { type: "SET_HISTORY"; history: SecretHistory | null }
   | { type: "SET_HISTORY_LOADING"; loading: boolean }
-  | { type: "SET_HISTORY_SHOWN"; shown: Record<number, boolean> }
-  | { type: "TOGGLE_HISTORY_SHOWN"; index: number }
+  | { type: "SET_HISTORY_SHOWN"; shown: Record<number, number> }
+  | { type: "TOGGLE_HISTORY_SHOWN"; index: number; expiresAt: number }
+  | { type: "EXPIRE_HISTORY_SHOWN"; now: number }
   | { type: "SET_RESTORE_ARMED"; armed: number | null }
   | { type: "CLEAR_RESTORE_ARMED"; index: number }
   | { type: "SET_REVEAL"; reveal: { key: string; remaining: number } | null }
   | { type: "TICK_REVEAL" }
   | { type: "RETIRE_SENSITIVE_STATE" }
-  | { type: "SESSION_LOCKED" }
   | {
       type: "SECRET_LOADED";
       data: Record<string, unknown>;
@@ -186,24 +181,13 @@ const reducers = {
       state.restoreArmed === action.index ? null : state.restoreArmed,
   }),
   CLOSE_MODAL: (state) => handleCloseModal(state),
-  CLOSE_PANELS: (state) => ({
+  EXPIRE_HISTORY_SHOWN: (state, action) => ({
     ...state,
-    checklistOpen: false,
-    inspectorOpen: false,
-    menu: null,
-  }),
-  OPEN_MODAL: (state, action) => ({
-    ...state,
-    actionKey: action.actionKey ?? state.actionKey,
-    modal: action.modal,
-  }),
-  RESET_FILTERS: (state) => ({
-    ...state,
-    filterStatus: "all",
-    filterType: "all",
-    search: "",
-    selected: null,
-    view: "all",
+    historyShown: Object.fromEntries(
+      Object.entries(state.historyShown).filter(
+        ([, expiresAt]) => expiresAt > action.now
+      )
+    ),
   }),
   RETIRE_SENSITIVE_STATE: (state) => ({
     ...state,
@@ -235,36 +219,8 @@ const reducers = {
       selected,
     };
   },
-  SELECT_SECRET: (state, action) => ({
-    ...state,
-    inspectorOpen:
-      action.openInspector === undefined ? true : action.openInspector,
-    reveal: null,
-    selected: action.key,
-  }),
-  SESSION_LOCKED: (state) => ({
-    ...state,
-    fieldErrors: {},
-    history: null,
-    historyLoading: false,
-    historyShown: {},
-    rawPassword: "",
-    restoreArmed: null,
-    reveal: null,
-    secretDraft: {
-      ...state.secretDraft,
-      description: "",
-      tags: "",
-      value: "",
-    },
-    selected: null,
-  }),
   SET_ACTION_BUSY: (state, action) => ({ ...state, actionBusy: action.busy }),
   SET_ACTION_KEY: (state, action) => ({ ...state, actionKey: action.key }),
-  SET_CHECKLIST_OPEN: (state, action) => ({
-    ...state,
-    checklistOpen: action.open,
-  }),
   SET_DUPLICATE_ENVIRONMENTS: (state, action) => ({
     ...state,
     duplicateEnvironmentId:
@@ -347,17 +303,15 @@ const reducers = {
     ...state,
     checklistOpen: !state.checklistOpen,
   }),
-  TOGGLE_HISTORY_SHOWN: (state, action) => ({
-    ...state,
-    historyShown: {
-      ...state.historyShown,
-      [action.index]: !state.historyShown[action.index],
-    },
-  }),
-  UPDATE_SECRET_DRAFT: (state, action) => ({
-    ...state,
-    secretDraft: { ...state.secretDraft, ...action.patch },
-  }),
+  TOGGLE_HISTORY_SHOWN: (state, action) => {
+    const { [action.index]: shown, ...rest } = state.historyShown;
+    return {
+      ...state,
+      historyShown: shown
+        ? rest
+        : { ...rest, [action.index]: action.expiresAt },
+    };
+  },
 } satisfies {
   [K in ProjectScreenAction["type"]]: (
     state: ProjectScreenState,

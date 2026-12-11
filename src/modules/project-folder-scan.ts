@@ -249,25 +249,60 @@ const summarizeFolder = async (
   };
 };
 
+/** Decodes strict UTF-8 and records key names only; values stay in `content`. */
+const toScannedFile = (
+  bytes: Buffer,
+  name: string,
+  relative: string
+): ScannedFile => {
+  const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const parsed = parseEnvironmentText(content);
+  const keys = [
+    ...new Set<string>(
+      parsed.assignments.map((item: { key: string }) => item.key)
+    ),
+  ];
+  keys.sort();
+  return {
+    content,
+    info: {
+      gitStatus: "unknown",
+      id: randomUUID(),
+      keyCount: keys.length,
+      missingKeys: null,
+      path: relative,
+      suggestedEnvironment: name === ".env" ? null : name.slice(5),
+      templatePath: null,
+      valid: parsed.diagnostics.length === 0,
+    },
+    keys,
+    template: TEMPLATE_SUFFIX.test(name),
+  };
+};
+
 export const scanProjectFolder = async (
   directory: string
 ): Promise<{
   summary: Omit<FolderScanSummary, "scanId">;
   contents: Map<string, string>;
 }> => {
-  const directoryStats = await fs.lstat(directory);
-  if (!directoryStats.isDirectory()) {
+  // The chosen root may itself be a symlink (for example a linked workspace);
+  // entries inside it are still never followed through symlinks.
+  const root = await fs.realpath(directory);
+  const rootStats = await fs.stat(root);
+  if (!rootStats.isDirectory()) {
     throw new Error("INVALID_FOLDER");
   }
-  const root = await fs.realpath(directory);
   const files: ScannedFile[] = [];
   const warnings: FolderScanSummary["warnings"] = [];
   let visited = 0;
   let totalBytes = 0;
   let attemptedFiles = 0;
-  let limited = false;
+  // A global budget stops the scan; the depth limit only skips deeper folders.
+  let budgetExhausted = false;
+  let depthLimited = false;
   const queue = [{ depth: 0, directory: root }];
-  while (queue.length && !limited) {
+  while (queue.length && !budgetExhausted) {
     const next = queue.shift();
     if (!next) {
       break;
@@ -293,7 +328,7 @@ export const scanProjectFolder = async (
     for await (const entry of entries) {
       visited += 1;
       if (visited > MAX_ENTRIES) {
-        limited = true;
+        budgetExhausted = true;
         break;
       }
       const filePath = path.join(next.directory, entry.name);
@@ -301,7 +336,7 @@ export const scanProjectFolder = async (
         if (next.depth < MAX_DEPTH) {
           queue.push({ depth: next.depth + 1, directory: filePath });
         } else {
-          limited = true;
+          depthLimited = true;
         }
         continue;
       }
@@ -318,7 +353,7 @@ export const scanProjectFolder = async (
         continue;
       }
       if (attemptedFiles >= MAX_FILES) {
-        limited = true;
+        budgetExhausted = true;
         break;
       }
       attemptedFiles += 1;
@@ -327,37 +362,19 @@ export const scanProjectFolder = async (
         const { bytes, size } = await readEnvironmentFile(root, filePath);
         totalBytes += size;
         if (totalBytes > MAX_TOTAL_BYTES) {
-          limited = true;
+          budgetExhausted = true;
           break;
         }
-        const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        const parsed = parseEnvironmentText(content);
-        const keys = [
-          ...new Set<string>(
-            parsed.assignments.map((item: { key: string }) => item.key)
-          ),
-        ];
-        keys.sort();
-        files.push({
-          content,
-          info: {
-            gitStatus: "unknown",
-            id: randomUUID(),
-            keyCount: keys.length,
-            missingKeys: null,
-            path: relative,
-            suggestedEnvironment:
-              entry.name === ".env" ? null : entry.name.slice(5),
-            templatePath: null,
-            valid: parsed.diagnostics.length === 0,
-          },
-          keys,
-          template: TEMPLATE_SUFFIX.test(entry.name),
-        });
+        files.push(toScannedFile(bytes, entry.name, relative));
       } catch {
         warnings.push({ code: "unreadable", path: relative });
       }
     }
   }
-  return await summarizeFolder(root, files, warnings, limited);
+  return await summarizeFolder(
+    root,
+    files,
+    warnings,
+    budgetExhausted || depthLimited
+  );
 };

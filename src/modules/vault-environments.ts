@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 
-import { deleteRecordKey, isObjectRecord, isString } from "./vault-helpers";
+import {
+  deleteRecordKey,
+  getOwn,
+  isObjectRecord,
+  isString,
+} from "./vault-helpers";
 import type {
   DeleteEnvironmentResult,
   EnvironmentResolution,
@@ -78,14 +83,14 @@ export const environmentForSelector = (
   if (!target || !isObjectRecord(target) || !isString(target.projectName)) {
     throw new TypeError("Environment target requires projectName");
   }
-  const project = vault.data.projects[target.projectName];
+  const project = getOwn(vault.data.projects, target.projectName);
   if (!project) {
     throw new Error(`Project '${target.projectName}' does not exist`);
   }
   if (!isString(target.environmentId) || target.environmentId.length === 0) {
     throw new TypeError("Environment ID must be a non-empty string");
   }
-  const environment = project.environments[target.environmentId];
+  const environment = getOwn(project.environments, target.environmentId);
   if (!environment) {
     const error = new Error("Environment target no longer exists");
     error.code = "ENVIRONMENT_NOT_FOUND";
@@ -113,7 +118,7 @@ export const resolveEnvironmentTarget = (
   ) {
     throw new TypeError("Environment target requires projectName");
   }
-  const project = vault.data.projects[selector.projectName];
+  const project = getOwn(vault.data.projects, selector.projectName);
   if (!project) {
     throw new Error(`Project '${selector.projectName}' does not exist`);
   }

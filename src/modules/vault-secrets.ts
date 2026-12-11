@@ -1,9 +1,11 @@
 import {
   deleteRecordKey,
+  getOwn,
   isObjectRecord,
   isSecretHistoryEntry,
   isString,
   readStringOrNull,
+  setOwn,
 } from "./vault-helpers";
 import type {
   EnvironmentResolution,
@@ -11,6 +13,7 @@ import type {
   SecretHistoryResult,
   SecretMetadata,
   SecretReadView,
+  SecretRecord,
   TargetSelector,
   VaultBoundaryValue,
   VaultData,
@@ -69,30 +72,27 @@ export const secretMetaChanged = (
   return a.tags.some((t, i) => t !== b.tags[i]);
 };
 
+const toSecretReadView = (secret: SecretRecord | string): SecretReadView =>
+  isString(secret)
+    ? { description: "", expiresAt: null, tags: [], value: secret }
+    : {
+        createdAt: secret.createdAt ?? null,
+        description: isString(secret.description) ? secret.description : "",
+        expiresAt: secret.expiresAt ?? null,
+        tags: Array.isArray(secret.tags) ? secret.tags.filter(isString) : [],
+        updatedAt: secret.updatedAt ?? null,
+        value: secret.value,
+      };
+
 export const getSecrets = (
   vault: VaultSecretsHost,
   selector: TargetSelector
 ): Record<string, SecretReadView> => {
   vault._ensureUnlocked();
   const { environment } = vault._environmentForSelector(selector);
-  const { secrets } = environment;
   const result: Record<string, SecretReadView> = Object.create(null);
-  for (const [key, secret] of Object.entries(secrets)) {
-    result[key] = isString(secret)
-      ? {
-          description: "",
-          expiresAt: null,
-          tags: [],
-          value: secret,
-        }
-      : {
-          createdAt: secret.createdAt ?? null,
-          description: isString(secret.description) ? secret.description : "",
-          expiresAt: secret.expiresAt ?? null,
-          tags: Array.isArray(secret.tags) ? secret.tags.filter(isString) : [],
-          updatedAt: secret.updatedAt ?? null,
-          value: secret.value,
-        };
+  for (const [key, secret] of Object.entries(environment.secrets)) {
+    result[key] = toSecretReadView(secret);
   }
   return result;
 };
@@ -104,23 +104,13 @@ export const getSecret = (
 ): SecretReadView => {
   vault._ensureUnlocked();
   const { environment, target } = vault._environmentForSelector(selector);
-  const secret = environment.secrets[key];
+  const secret = getOwn(environment.secrets, key);
   if (secret === undefined) {
     throw new Error(
       `Secret '${key}' does not exist in Environment '${environment.name}' of project '${target.projectName}'`
     );
   }
-  if (isString(secret)) {
-    return { description: "", expiresAt: null, tags: [], value: secret };
-  }
-  return {
-    createdAt: secret.createdAt ?? null,
-    description: isString(secret.description) ? secret.description : "",
-    expiresAt: secret.expiresAt ?? null,
-    tags: Array.isArray(secret.tags) ? secret.tags.filter(isString) : [],
-    updatedAt: secret.updatedAt ?? null,
-    value: secret.value,
-  };
+  return toSecretReadView(secret);
 };
 
 export const setSecret = (
@@ -135,13 +125,13 @@ export const setSecret = (
   const { project, environment } = vault._environmentForSelector(selector);
 
   const now = new Date().toISOString();
-  const existingSecret = environment.secrets[key];
+  const existingSecret = getOwn(environment.secrets, key);
   const nextMeta = normalizeSecretMeta(meta);
 
   if (existingSecret === undefined) {
     // Preserve field order in existing serialized, fingerprinted, or encrypted records.
     // eslint-disable-next-line sort-keys
-    environment.secrets[key] = {
+    setOwn(environment.secrets, key, {
       value,
       expiresAt,
       createdAt: now,
@@ -149,7 +139,7 @@ export const setSecret = (
       description: nextMeta.description,
       tags: nextMeta.tags,
       history: [],
-    };
+    });
   } else {
     const oldValue = isString(existingSecret)
       ? existingSecret
@@ -204,7 +194,7 @@ export const setSecret = (
 
       // Preserve field order in existing serialized, fingerprinted, or encrypted records.
       // eslint-disable-next-line sort-keys
-      environment.secrets[key] = {
+      setOwn(environment.secrets, key, {
         value,
         expiresAt,
         createdAt: oldCreatedAt || now,
@@ -212,7 +202,7 @@ export const setSecret = (
         description: mergedMeta.description,
         tags: mergedMeta.tags,
         history: newHistory,
-      };
+      });
     }
   }
 
@@ -230,7 +220,7 @@ export const setSecrets = (
   vault._ensureUnlocked();
   const { environment } = vault._environmentForSelector(selector);
   for (const [key, value] of Object.entries(secrets)) {
-    const existing = environment.secrets[key];
+    const existing = getOwn(environment.secrets, key);
 
     const existingValue = isString(existing) ? existing : existing?.value;
     const existingExpiresAt = isObjectRecord(existing)
@@ -268,19 +258,19 @@ export const renameSecret = (
 
   const { secrets } = environment;
 
-  if (secrets[fromKey] === undefined) {
+  if (getOwn(secrets, fromKey) === undefined) {
     throw new Error(
       `Secret '${fromKey}' does not exist in Environment '${environment.name}' of project '${target.projectName}'`
     );
   }
 
-  if (secrets[toKey] !== undefined) {
+  if (getOwn(secrets, toKey) !== undefined) {
     throw new Error(
       `Secret '${toKey}' already exists in project '${target.projectName}'`
     );
   }
 
-  secrets[toKey] = secrets[fromKey];
+  setOwn(secrets, toKey, secrets[fromKey]);
   deleteRecordKey(secrets, fromKey);
 
   const favoriteKeys =
@@ -325,7 +315,7 @@ export const deleteSecret = (
   vault._ensureUnlocked();
   const { project, environment, target } =
     vault._environmentForSelector(selector);
-  if (environment.secrets[key] === undefined) {
+  if (getOwn(environment.secrets, key) === undefined) {
     throw new Error(
       `Secret '${key}' does not exist in Environment '${environment.name}' of project '${target.projectName}'`
     );
@@ -362,7 +352,7 @@ export const getSecretHistory = (
 ): SecretHistoryResult => {
   vault._ensureUnlocked();
   const { environment, target } = vault._environmentForSelector(selector);
-  const secret = environment.secrets[key];
+  const secret = getOwn(environment.secrets, key);
   if (secret === undefined) {
     throw new Error(
       `Secret '${key}' does not exist in Environment '${environment.name}' of project '${target.projectName}'`
@@ -411,7 +401,7 @@ export const restoreSecretVersion = (
 ): void => {
   vault._ensureUnlocked();
   const { environment } = vault._environmentForSelector(selector);
-  const secret = environment.secrets[key];
+  const secret = getOwn(environment.secrets, key);
   if (secret === undefined) {
     throw new Error(
       `Secret '${key}' does not exist in the selected Environment`

@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
-import { AGENT_APPROVAL_TIMEOUT_MS } from "../modules/agent-proxy-timeouts";
+import { APPROVAL_TIMEOUT_MS } from "../modules/approval-timeouts";
 import { SECRET_CREATION_TIMEOUT_MS } from "../modules/secret-creation";
 import type { ApprovalRequest } from "../project/bridge";
 import { useRendererTranslation } from "../renderer/providers";
@@ -51,7 +51,7 @@ const AgentApprovalDetails = ({
   row,
 }: {
   request: ApprovalRequest | null;
-  row: (id: string, label: string, value?: string) => React.ReactNode;
+  row: (id: string, label: string, value?: React.ReactNode) => React.ReactNode;
 }) => {
   const { t } = useRendererTranslation();
   if (!request || !isAgentApproval(request)) {
@@ -114,7 +114,7 @@ const approvalTimeoutSeconds = (request: ApprovalRequest | null) => {
   if (request?.action === "createSecret") {
     return SECRET_CREATION_TIMEOUT_MS / 1000;
   }
-  return isAgentApproval(request) ? AGENT_APPROVAL_TIMEOUT_MS / 1000 : 30;
+  return APPROVAL_TIMEOUT_MS / 1000;
 };
 
 const approvalTitle = {
@@ -125,13 +125,15 @@ const approvalTitle = {
   write: "approval.title",
 };
 
-const formatApprovalKeys = (request: ApprovalRequest | null) => {
-  const keys = request?.keys?.join(", ") ?? "";
-  if (request?.action !== "createSecret" && keys.length > 100) {
-    return `${keys.slice(0, 30)}...`;
-  }
-  return keys;
-};
+/** Lists every requested key: approval grants all of them, so none may be hidden. */
+const approvalKeyList = (keys: string[] | undefined) =>
+  keys?.length ? (
+    <ul className="m-0 list-none p-0">
+      {keys.map((key) => (
+        <li key={key}>{key}</li>
+      ))}
+    </ul>
+  ) : undefined;
 
 export const ApprovalScreen = () => {
   const { t } = useRendererTranslation();
@@ -261,7 +263,7 @@ export const ApprovalScreen = () => {
     0,
     (state.timeLeft / approvalTimeoutSeconds(request)) * 100
   );
-  const row = (id: string, label: string, value?: string) => (
+  const row = (id: string, label: string, value?: React.ReactNode) => (
     <div className="mb-[8px] flex gap-[10px] last:mb-0" key={id}>
       <div
         className="text-muted-foreground w-[45%] max-w-[128px] shrink-0 font-semibold"
@@ -303,7 +305,7 @@ export const ApprovalScreen = () => {
           {row("vault", "approval.vault", request?.vaultName)}
           {row("project", "approval.project", request?.projectName)}
           {row("environment", "approval.environment", request?.environmentName)}
-          {row("keys", "approval.keys", formatApprovalKeys(request))}
+          {row("keys", "approval.keys", approvalKeyList(request?.keys))}
           {!isSecretCreation &&
             row("action", "approval.action", t(actionLabel))}
           <AgentApprovalDetails request={request} row={row} />

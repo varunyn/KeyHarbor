@@ -3,44 +3,15 @@ import {
   isTextInput,
   validTarget,
 } from "./environment-review-input";
-
-const failure = (code: string, error: string) => ({
-  code,
-  error,
-  success: false,
-});
-
-const safeFailure = (result, code: string, message: string) => {
-  if (
-    result &&
-    result.success === false &&
-    typeof result.code === "string" &&
-    typeof result.error === "string"
-  ) {
-    return result;
-  }
-  if (result && result.success === true) {
-    return result;
-  }
-  return failure(code, message);
-};
+import {
+  createReviewWindowAdmission,
+  failure,
+  safeFailure,
+  selectReviewFile,
+} from "./review-ipc";
 
 const validHandle = (handle: unknown): handle is string =>
   typeof handle === "string" && handle.length > 0 && handle.length <= 512;
-
-interface FileSelection {
-  canceled?: boolean;
-  filePaths?: string[];
-}
-
-const selectionWasCancelled = (
-  result: FileSelection | null | undefined
-): boolean =>
-  Boolean(
-    result?.canceled ||
-    !Array.isArray(result?.filePaths) ||
-    result.filePaths.length === 0
-  );
 
 const registerProjectConfigurationIpc = ({
   ipcMain,
@@ -57,36 +28,12 @@ const registerProjectConfigurationIpc = ({
   ) {
     throw new TypeError("Project configuration IPC dependencies are required");
   }
-  const attachedContents = new WeakSet();
-  const attachWindowCleanup = () => {
-    const window = getWindow();
-    if (!window || window.isDestroyed?.()) {
-      return;
-    }
-    const contents = window.webContents;
-    if (contents && !attachedContents.has(contents)) {
-      attachedContents.add(contents);
-      contents.on(
-        "did-start-navigation",
-        (_event, _url, _inPlace, isMainFrame) => {
-          if (isMainFrame) {
-            coordinator.clear();
-          }
-        }
-      );
-      contents.on("render-process-gone", () => coordinator.clear());
-      window.once?.("closed", () => coordinator.clear());
-    }
-  };
-  const admitted = (event) => {
-    attachWindowCleanup();
-    const window = getWindow();
-    return Boolean(
-      window &&
-      !window.isDestroyed?.() &&
-      event?.sender?.id === window.webContents?.id
-    );
-  };
+  const admission = createReviewWindowAdmission(
+    getWindow,
+    () => coordinator.clear(),
+    () => coordinator.clear()
+  );
+  const { admitted, attachWindowCleanup } = admission;
   ipcMain.handle("projects:configurationGet", async (event, target) => {
     if (!admitted(event)) {
       return failure(
@@ -139,48 +86,31 @@ const registerProjectConfigurationIpc = ({
           "The selected Project is unavailable."
         );
       }
-      const selectionWindow = getWindow();
       try {
-        if (
-          !selectionWindow ||
-          selectionWindow.isDestroyed?.() ||
-          !admitted(event)
-        ) {
+        const selection = await selectReviewFile(
+          event,
+          admission,
+          getWindow,
+          dialog,
+          {
+            buttonLabel: "Review",
+            message: "Choose a UTF-8 template file to review.",
+            title: "Choose a template file",
+          }
+        );
+        if (selection.status !== "selected") {
           await coordinator.discard(captured.binding);
-          return failure(
-            "CONFIGURATION_PREVIEW_INVALID",
-            "Configuration preview was closed."
-          );
-        }
-        const properties = ["openFile"];
-        if (process.platform !== "linux") {
-          properties.push("showHiddenFiles");
-        }
-        const result = await dialog.showOpenDialog(selectionWindow, {
-          buttonLabel: "Review",
-          message: "Choose a UTF-8 template file to review.",
-          properties,
-          title: "Choose a template file",
-        });
-        if (selectionWasCancelled(result)) {
-          await coordinator.discard(captured.binding);
-          return { cancelled: true, success: false };
-        }
-        if (
-          !admitted(event) ||
-          getWindow() !== selectionWindow ||
-          selectionWindow.isDestroyed?.()
-        ) {
-          await coordinator.discard(captured.binding);
-          return failure(
-            "CONFIGURATION_PREVIEW_INVALID",
-            "Configuration preview was closed."
-          );
+          return selection.status === "cancelled"
+            ? { cancelled: true, success: false }
+            : failure(
+                "CONFIGURATION_PREVIEW_INVALID",
+                "Configuration preview was closed."
+              );
         }
         return safeFailure(
           await coordinator.preview(
             target,
-            { filePath: result.filePaths[0], source: "file" },
+            { filePath: selection.filePath, source: "file" },
             captured.binding
           ),
           "CONFIGURATION_PREVIEW_FAILED",

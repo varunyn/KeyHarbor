@@ -1,6 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
+import { ENVIRONMENT_NAME_PATTERN } from "./keyharbor-arguments.js";
+
 export type ToolCall = (
   action: string,
   data: Record<string, unknown>,
@@ -14,7 +16,7 @@ export const optionalVault = z
   .describe("Vault name. Omit to use the System vault.");
 export const optionalEnvironment = z
   .string()
-  .regex(/^[a-z][a-z0-9_-]{0,63}$/u)
+  .regex(ENVIRONMENT_NAME_PATTERN)
   .optional()
   .describe(
     "Environment name. Omit to use the Project's fixed default Environment. Never inferred from the desktop selection or NODE_ENV."

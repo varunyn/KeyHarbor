@@ -1,9 +1,7 @@
 import {
-  MAX_INPUT_BYTES,
   assertPreviewFresh,
   buildGroupedOccurrences,
   buildPreviewEntries,
-  decodeFileBytes,
   describeTarget,
   describeTargetOrNull,
   expireHandle,
@@ -11,7 +9,6 @@ import {
   parseImportContent,
   publicTarget,
   randomHandle,
-  readLimitedFile,
   remember,
   safeError,
   safeErrorMessage,
@@ -28,63 +25,47 @@ import type {
   ImportPreview,
   ImportPreviewResult,
   ImportTargetInput,
-  ImportTargetSelector,
-  ValidImportInput,
 } from "./env-text-import-types";
 import {
   isRecordValue,
   isStringValue,
   validChoice,
-  validFilePath,
   validInput,
   validTarget,
   validateDecisions,
 } from "./env-text-import-validation";
-import type { ReviewVault } from "./review-contracts";
+import type {
+  ReviewInput,
+  ReviewTargetSelector,
+  ReviewVault,
+} from "./review-contracts";
+import { loadReviewInputText } from "./review-input";
+import type { ReviewInputFailureReason } from "./review-input";
+
+const TEXT_INPUT_MESSAGES: Record<ReviewInputFailureReason, string> = {
+  FILE_READ_FAILED: "The selected file could not be read.",
+  INPUT_TOO_LARGE: "Input exceeds the 1 MiB limit.",
+  INVALID_FILE: "Choose a regular file.",
+  INVALID_INPUT: "Input must be text.",
+  INVALID_UTF8: "File must contain valid UTF-8 text.",
+};
+
+const FILE_INPUT_MESSAGES: Record<ReviewInputFailureReason, string> = {
+  ...TEXT_INPUT_MESSAGES,
+  INPUT_TOO_LARGE: "File exceeds the 1 MiB limit.",
+  INVALID_INPUT: "Choose a valid file.",
+};
 
 const loadCandidateContent = async (
-  candidate: ValidImportInput
+  candidate: ReviewInput
 ): Promise<string | ImportFailure> => {
-  if (candidate.source === "text") {
-    const { content: text } = candidate;
-    if (!isStringValue(text)) {
-      return failure("IMPORT_INVALID_INPUT", "Input must be text.");
-    }
-    if (Buffer.byteLength(text, "utf-8") > MAX_INPUT_BYTES) {
-      return failure(
-        "IMPORT_INPUT_TOO_LARGE",
-        "Input exceeds the 1 MiB limit."
-      );
-    }
-    return text;
+  const loaded = await loadReviewInputText(candidate);
+  if (loaded.success) {
+    return loaded.content;
   }
-  const { filePath } = candidate;
-  if (!validFilePath(filePath)) {
-    return failure("IMPORT_INVALID_INPUT", "Choose a valid file.");
-  }
-  try {
-    const bytes = await readLimitedFile(filePath);
-    return decodeFileBytes(bytes);
-  } catch (error) {
-    // SAFETY: file pipeline throws coded errors; unknown throws map to a read failure.
-    const { code } = error as CodedError;
-    if (code === "IMPORT_INVALID_FILE") {
-      return failure(code, "Choose a regular file.");
-    }
-    if (code === "IMPORT_INPUT_TOO_LARGE") {
-      return failure(code, "File exceeds the 1 MiB limit.");
-    }
-    if (error instanceof TypeError) {
-      return failure(
-        "IMPORT_INVALID_UTF8",
-        "File must contain valid UTF-8 text."
-      );
-    }
-    return failure(
-      "IMPORT_FILE_READ_FAILED",
-      "The selected file could not be read."
-    );
-  }
+  const messages =
+    candidate.source === "text" ? TEXT_INPUT_MESSAGES : FILE_INPUT_MESSAGES;
+  return failure(`IMPORT_${loaded.reason}`, messages[loaded.reason]);
 };
 
 export class ReviewImportFlows {
@@ -180,7 +161,7 @@ export class ReviewImportFlows {
 
   _buildPreview(
     activeVault: ReviewVault | null,
-    target: ImportTargetSelector,
+    target: ReviewTargetSelector,
     targetBinding: BoundaryValue | undefined,
     generation: number,
     projectName: string,

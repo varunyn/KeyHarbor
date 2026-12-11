@@ -15,8 +15,6 @@ import {
   RendererProviders,
   useRendererTranslation,
 } from "../renderer/providers";
-import { ActionMenu } from "../renderer/ui/action-menu";
-import { Button } from "../renderer/ui/button";
 import { cn } from "../renderer/ui/utils";
 import {
   closeNarrowSidebar,
@@ -39,19 +37,19 @@ import type {
 } from "./bridge";
 import {
   ConfigurationReviewDialog,
-  Icon,
   ImportReviewDialog,
-  Inspector,
   SecretTable,
 } from "./components";
 import type { ConfigDraft, ImportRow } from "./components";
 import { ConfigurationPanel } from "./configuration-panel";
+import type { ConfigurationChecklist } from "./configuration-panel";
 import { EnvironmentControls } from "./environment-controls";
 import { useEnvironmentLifetime } from "./environment-lifetime";
 import { environmentUsageFor } from "./environment-usage";
 import { ProjectHeader, ProjectSummary } from "./project-header";
 import type { Modal } from "./project-screen-reducer";
 import { ProjectSidebar } from "./project-sidebar";
+import { ProjectState } from "./project-state";
 import { ProjectActions, ProjectToolbar } from "./project-toolbar";
 import { ProjectTopbar } from "./project-topbar";
 import { RawExportDialog } from "./raw-export-dialog";
@@ -64,14 +62,11 @@ import { SecretDuplicateDialog } from "./secret-duplicate-dialog";
 import { SecretEditorDialog } from "./secret-editor-dialog";
 import type { SecretDraft } from "./secret-editor-dialog";
 import { SecretHistoryDialog } from "./secret-history-dialog";
-import { deriveType, relative, statusFor } from "./secret-presentation";
+import { InspectorPanel } from "./secret-inspector";
+import type { InspectorAction } from "./secret-inspector";
+import { deriveType, statusFor } from "./secret-presentation";
 import type { Entry } from "./secret-presentation";
 import { useProjectScreenState } from "./use-project-screen-state";
-
-type ConfigurationChecklist = Extract<
-  ConfigurationResult,
-  { success: true; configured: true }
->;
 
 const failOperation: (error: Error) => never = (error) => {
   throw error;
@@ -172,8 +167,6 @@ const importFileLabel = (
   }
   return fileName;
 };
-const inspectorClassFor = (open: boolean, selected: string | null) =>
-  open && selected ? "is-open" : "";
 const selectedSecretFor = (
   secrets: Record<string, SecretRecord>,
   selected: string | null
@@ -255,253 +248,6 @@ const expiresAtFor = (
   }
   return expires ? new Date(`${expires}T23:59:59`).toISOString() : null;
 };
-
-interface ProjectStateProps {
-  environmentState: "loading" | "ready" | "error";
-  loadState: "loading" | "ready" | "error";
-  hasEntries: boolean;
-  environmentName: string;
-  projectName: string;
-  targetAvailable: boolean;
-  loadEnvironments: () => void;
-  loadSecrets: () => void;
-  openSecret: () => void;
-}
-
-const LoadingState = ({ label }: { label: string }) => (
-  <div className="text-muted-foreground flex flex-col items-center justify-center gap-3 p-12 text-center text-xs">
-    <output
-      className="border-primary size-6 animate-spin rounded-full border-2 border-t-transparent"
-      aria-label={label}
-    />
-    <p>{label}</p>
-  </div>
-);
-
-const ErrorState = ({ label, retry }: { label: string; retry: () => void }) => (
-  <div className="bg-destructive/10 border-destructive/20 text-destructive secrets-error-card mx-auto flex max-w-sm flex-col items-center justify-center gap-3 rounded-2xl border p-8 text-center">
-    <Icon name="circle-alert" />
-    <h2 className="text-sm font-semibold">{label}</h2>
-    <Button variant="secondary" size="sm" type="button" onClick={retry}>
-      {t("project.retry")}
-    </Button>
-  </div>
-);
-
-const ProjectState = ({
-  environmentState,
-  loadState,
-  hasEntries,
-  environmentName,
-  projectName,
-  targetAvailable,
-  loadEnvironments,
-  loadSecrets,
-  openSecret,
-}: ProjectStateProps) => {
-  let content: React.ReactNode;
-  if (environmentState === "loading") {
-    content = <LoadingState label={t("project.environments.loading")} />;
-  } else if (environmentState === "error") {
-    content = (
-      <ErrorState
-        label={t("project.environments.loadFailed")}
-        retry={loadEnvironments}
-      />
-    );
-  } else if (loadState === "loading") {
-    content = <LoadingState label={t("project.loadingSecrets")} />;
-  } else if (loadState === "error") {
-    content = <ErrorState label={t("project.loadError")} retry={loadSecrets} />;
-  } else if (hasEntries) {
-    content = (
-      <>
-        <Icon name="search" />
-        <h2 className="text-foreground text-sm font-semibold">
-          {t("project.emptyState.title")}
-        </h2>
-        <p className="text-muted-foreground text-xs">
-          {t("project.table.noResults")}
-        </p>
-      </>
-    );
-  } else {
-    content = (
-      <>
-        <Icon name="key" />
-        <h2 className="text-foreground text-sm font-semibold">
-          {t("project.emptyState.title")}
-        </h2>
-        <p className="text-muted-foreground max-w-sm text-xs">
-          {t("project.environments.emptyState", {
-            environment: environmentName,
-            project: projectName,
-          })}
-        </p>
-        <Button
-          variant="default"
-          size="sm"
-          type="button"
-          disabled={!targetAvailable}
-          onClick={openSecret}
-        >
-          <Icon name="plus" />
-          <span>{t("project.newSecret")}</span>
-        </Button>
-      </>
-    );
-  }
-  return (
-    <div className="text-muted-foreground secrets-state flex flex-col items-center justify-center gap-3 p-12 text-center text-xs">
-      {content}
-    </div>
-  );
-};
-
-type InspectorAction = "rotate" | "history" | "duplicate" | "delete";
-
-interface InspectorPanelProps {
-  selected: string | null;
-  inspectorOpen: boolean;
-  activeEntry: SecretRecord | undefined;
-  menu: string | null;
-  vaultName: string;
-  history: SecretHistory | null;
-  historyKey: string | null;
-  usage: ReturnType<typeof environmentUsageFor>;
-  reveal: { key: string; remaining: number } | null;
-  onMenuOpenChange: (open: boolean) => void;
-  onAction: (action: InspectorAction) => void;
-  onClose: () => void;
-  onCopy: () => void;
-  onReveal: () => void;
-}
-
-const InspectorPanel = ({
-  selected,
-  inspectorOpen,
-  activeEntry,
-  menu,
-  vaultName,
-  history,
-  historyKey,
-  usage,
-  reveal,
-  onMenuOpenChange,
-  onAction,
-  onClose,
-  onCopy,
-  onReveal,
-}: InspectorPanelProps) => (
-  <aside
-    className={cn(
-      nativeWindowStyles.inspector,
-      "border-border bg-card/40 secrets-inspector flex h-full w-[360px] shrink-0 flex-col border-l",
-      inspectorClassFor(inspectorOpen, selected)
-    )}
-    id="inspector"
-    aria-label={t("project.a11y.inspectorLabel")}
-  >
-    <div className="border-border/40 inspector-head flex items-center gap-3 border-b p-4">
-      <span
-        className="bg-secondary/80 border-border text-primary type-icon flex size-8 shrink-0 items-center justify-center rounded-lg border"
-        id="inspectorIcon"
-      >
-        <Icon
-          name={
-            activeEntry &&
-            deriveType(selected || "", activeEntry.value) === "secret"
-              ? "lock"
-              : "file-text"
-          }
-        />
-      </span>
-      <div className="inspector-title min-w-0 flex-1">
-        <h2
-          id="inspectorName"
-          className="text-foreground truncate font-mono text-sm font-semibold"
-        >
-          {selected || "–"}
-        </h2>
-        <p id="inspectorSub" className="text-muted-foreground truncate text-xs">
-          {activeEntry
-            ? `${t(deriveType(selected || "", activeEntry.value) === "secret" ? "project.inspector.secretIn" : "project.inspector.configIn")} · ${relative(activeEntry.updatedAt)}`
-            : t("project.inspector.noSelection")}
-        </p>
-      </div>
-      <ActionMenu
-        open={menu === "inspector"}
-        onOpenChange={onMenuOpenChange}
-        items={[
-          {
-            label: t("project.inspector.rotateSecret"),
-            onSelect: () => onAction("rotate"),
-          },
-          {
-            label: t("project.viewHistory"),
-            onSelect: () => onAction("history"),
-          },
-          {
-            label: t("project.inspector.duplicateToProject"),
-            onSelect: () => onAction("duplicate"),
-          },
-          { separator: true },
-          {
-            destructive: true,
-            label: t("project.deleteSecret"),
-            onSelect: () => onAction("delete"),
-          },
-        ]}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
-          type="button"
-          className="text-muted-foreground hover:text-foreground row-action size-7 rounded-md"
-          id="inspectorMenuBtn"
-          aria-expanded={menu === "inspector"}
-        >
-          <Icon name="ellipsis" className="size-3.5" />
-          <span className="sr-only">
-            {t("project.inspector.secretActions")}
-          </span>
-        </Button>
-      </ActionMenu>
-      <Button
-        variant="ghost"
-        size="icon"
-        type="button"
-        className="text-muted-foreground hover:text-foreground row-action size-7 rounded-md"
-        id="inspectorClose"
-        onClick={onClose}
-      >
-        <Icon name="x" className="size-3.5" />
-        <span className="sr-only">{t("project.inspector.close")}</span>
-      </Button>
-    </div>
-    <div
-      className="inspector-body min-h-0 flex-1 overflow-y-auto p-4"
-      id="inspectorBody"
-    >
-      {activeEntry && selected ? (
-        <Inspector
-          entry={activeEntry}
-          type={deriveType(selected, activeEntry.value)}
-          vaultName={vaultName}
-          history={historyKey === selected ? history : null}
-          usage={usage}
-          reveal={reveal?.key === selected ? reveal : null}
-          onCopy={onCopy}
-          onReveal={onReveal}
-        />
-      ) : (
-        <div className="text-muted-foreground inspector-empty flex h-full items-center justify-center text-xs italic">
-          {t("project.inspector.noSelection")}
-        </div>
-      )}
-    </div>
-  </aside>
-);
 
 interface ProjectDialogsProps {
   modal: Modal;
@@ -587,7 +333,6 @@ const ProjectApp = () => {
   const [secrets, setSecrets] = useState<Record<string, SecretRecord>>({});
   const [vaultName, setVaultName] = useState("");
   const [vaultInstanceId, setVaultInstanceId] = useState<string | null>(null);
-  const [projectUpdated, setProjectUpdated] = useState<string | null>(null);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const environmentId = target?.environmentId ?? "";
@@ -618,7 +363,6 @@ const ProjectApp = () => {
     secretDraft,
     secretLoaded,
     selected,
-    sessionLocked,
     setActionBusy,
     setActionKey,
     setDuplicateEnvironmentId,
@@ -642,7 +386,6 @@ const ProjectApp = () => {
     setSecretDraft,
     setSelected,
     setView,
-    tickReveal,
     toggleChecklist,
     toggleHistoryShown,
     view,
@@ -712,6 +455,7 @@ const ProjectApp = () => {
   const sensitiveEpoch = useRef(0);
   const loadEpoch = useRef(0);
   const favoritesEpoch = useRef(0);
+  const usageEpoch = useRef(0);
   const configReadEpoch = useRef(0);
   const historyEpoch = useRef(0);
   const duplicateEnvironmentEpoch = useRef(0);
@@ -720,7 +464,7 @@ const ProjectApp = () => {
   const entries = useMemo<Entry[]>(
     () =>
       Object.entries(secrets).map(([key, secret]) => {
-        const type = deriveType(key, secret.value);
+        const type = deriveType(key);
         return {
           key,
           secret,
@@ -940,6 +684,44 @@ const ProjectApp = () => {
       setDuplicateEnvironments,
     ]
   );
+  const loadProjectContext = useCallback(async () => {
+    const [projectResult, vaultResult] = await Promise.allSettled([
+      window.keyharbor.projects.get(),
+      window.keyharbor.vault.list(),
+    ]);
+    if (!sessionActive.current) {
+      return;
+    }
+    if (projectResult.status === "fulfilled" && projectResult.value.success) {
+      setProjects(projectResult.value.data);
+    }
+    if (vaultResult.status === "fulfilled" && vaultResult.value.success) {
+      const vaults = vaultResult.value.data;
+      const active = vaults.find((vault) => vault.isActive) || vaults[0];
+      if (active) {
+        setVaultName(active.name);
+      }
+    }
+  }, []);
+  // Usage needs both the Vault instance identity and the activity log. Only
+  // the latest request applies, and locking the Vault retires pending ones.
+  const loadUsageContext = useCallback(async () => {
+    usageEpoch.current += 1;
+    const op = usageEpoch.current;
+    const [identity, activity] = await Promise.allSettled([
+      window.keyharbor.vault.instanceIdentity(),
+      window.keyharbor.logs.get(),
+    ]);
+    if (usageEpoch.current !== op || !sessionActive.current) {
+      return;
+    }
+    if (identity.status === "fulfilled" && identity.value.success) {
+      setVaultInstanceId(identity.value.data.vaultInstanceId);
+    }
+    if (activity.status === "fulfilled" && activity.value.success) {
+      setLogs(activity.value.data);
+    }
+  }, []);
   // Secret favorites are scoped to Project -> Environment ID, so identical keys in
   // different Environments stay distinguishable.
   const loadFavorites = useCallback(async () => {
@@ -1078,58 +860,56 @@ const ProjectApp = () => {
     retireConfig,
     setConfigDraft,
   ]);
+  // Discards every async result started before a teardown and releases the
+  // main-process review handles; each caller then resets its own scope.
+  const retireOperations = useCallback(() => {
+    for (const epoch of [
+      sensitiveEpoch,
+      loadEpoch,
+      favoritesEpoch,
+      duplicateEnvironmentEpoch,
+      configReadEpoch,
+      historyEpoch,
+      actionEpoch,
+      dialogEpochRef,
+    ]) {
+      epoch.current += 1;
+    }
+    actionPending.current = false;
+    configPendingRef.current = false;
+    setActionBusy(false);
+    void retireConfig();
+    clearImportState();
+    if (restoreTimer.current) {
+      window.clearTimeout(restoreTimer.current);
+      restoreTimer.current = null;
+    }
+  }, [
+    clearImportState,
+    configPendingRef,
+    dialogEpochRef,
+    retireConfig,
+    setActionBusy,
+  ]);
+  // Environment switches, structure changes, and Vault sync drop everything
+  // scoped to the previous target before the next target loads.
   const retireTargetLifetime = useCallback(() => {
     retireEnvironmentLifetime();
     setEnvironmentLifetimeRevision((revision) => revision + 1);
-    sensitiveEpoch.current += 1;
-    loadEpoch.current += 1;
-    favoritesEpoch.current += 1;
-    duplicateEnvironmentEpoch.current += 1;
-    configReadEpoch.current += 1;
-    dialogEpochRef.current += 1;
-    importEpochRef.current += 1;
-    importRevealEpochRef.current += 1;
-    historyEpoch.current += 1;
-    actionEpoch.current += 1;
-    actionPending.current = false;
-    configPendingRef.current = false;
-    importPendingRef.current = false;
-    closeModal();
-    void retireConfig();
-    void retireImport();
+    retireOperations();
     setSecrets({});
     setFavorites([]);
     setInspectorHistory(null);
     setInspectorHistoryKey(null);
     setConfigDraft(null);
-    setImportRows([]);
-    setImportHandle(null);
-    setImportTarget(null);
-    setImportText("");
-    setImportFileName(null);
-    setImportFileContent("");
-    setImportReveals({});
+    setConfigResult({ state: "loading" });
     reducerRetireSensitiveState();
     setLoadState("loading");
   }, [
-    closeModal,
-    configPendingRef,
-    dialogEpochRef,
-    importEpochRef,
-    importPendingRef,
-    importRevealEpochRef,
     reducerRetireSensitiveState,
-    retireConfig,
     retireEnvironmentLifetime,
-    retireImport,
+    retireOperations,
     setConfigDraft,
-    setImportFileContent,
-    setImportFileName,
-    setImportHandle,
-    setImportReveals,
-    setImportRows,
-    setImportTarget,
-    setImportText,
   ]);
   const beginAction = useCallback(() => {
     if (actionPending.current || !sessionActive.current) {
@@ -1181,6 +961,7 @@ const ProjectApp = () => {
         return;
       }
       if (!ok) {
+        // Translations failed to load, so i18n.t() would only return the key.
         notificationManager.show("Failed to load translations", "error");
       }
       document.title = `KeyHarbor — ${initialProjectName}`;
@@ -1189,47 +970,13 @@ const ProjectApp = () => {
         setLoadState("error");
         return;
       }
-      const [projectResult, vaultResult, logResult] = await Promise.allSettled([
-        window.keyharbor.projects.get(),
-        window.keyharbor.vault.list(),
-        window.keyharbor.logs.get(),
+      // Environment metadata selects the target; the target effect then loads
+      // favorites, secrets, and configuration.
+      await Promise.all([
+        loadProjectContext(),
+        loadUsageContext(),
+        loadEnvironmentSummaries(),
       ]);
-      if (!isLive() || !sessionActive.current) {
-        return;
-      }
-      if (projectResult.status === "fulfilled" && projectResult.value.success) {
-        setProjects(projectResult.value.data);
-        setProjectUpdated(
-          projectResult.value.data.find((p) => p.name === initialProjectName)
-            ?.updatedAt || null
-        );
-      }
-      if (vaultResult.status === "fulfilled" && vaultResult.value.success) {
-        const active =
-          vaultResult.value.data.find((vault) => vault.isActive) ||
-          vaultResult.value.data[0];
-        if (active) {
-          setVaultName(active.name);
-        }
-      }
-      const identityLifetime = captureEnvironmentLifetime();
-      const instanceResult = await window.keyharbor.vault.instanceIdentity();
-      if (
-        isLive() &&
-        isEnvironmentLifetimeCurrent(identityLifetime) &&
-        instanceResult.success
-      ) {
-        setVaultInstanceId(instanceResult.data.vaultInstanceId);
-      }
-      if (logResult.status === "fulfilled" && logResult.value.success) {
-        setLogs(logResult.value.data);
-      }
-      await loadEnvironmentSummaries();
-      await loadFavorites();
-      if (!isLive()) {
-        return;
-      }
-      await loadSecrets(true);
     }
   );
 
@@ -1243,37 +990,11 @@ const ProjectApp = () => {
     })();
     return () => {
       live = false;
-      sensitiveEpoch.current += 1;
-      loadEpoch.current += 1;
-      favoritesEpoch.current += 1;
-      duplicateEnvironmentEpoch.current += 1;
-      configReadEpoch.current += 1;
-      dialogEpochRef.current += 1;
-      importEpochRef.current += 1;
-      historyEpoch.current += 1;
-      actionEpoch.current += 1;
-      actionPending.current = false;
-      configPendingRef.current = false;
-      importPendingRef.current = false;
-      void retireConfig();
-      void retireImport();
+      retireOperations();
       setReveal(null);
       void clearClipboard();
-      if (restoreTimer.current) {
-        window.clearTimeout(restoreTimer.current);
-      }
     };
-  }, [
-    projectName,
-    retireConfig,
-    importEpochRef,
-    dialogEpochRef,
-    importPendingRef,
-    configPendingRef,
-    clearClipboard,
-    retireImport,
-    setReveal,
-  ]);
+  }, [projectName, retireOperations, clearClipboard, setReveal]);
 
   useEffect(() => {
     if (
@@ -1298,48 +1019,12 @@ const ProjectApp = () => {
   }, [target, environmentSummaries, loadFavorites, loadSecrets]);
 
   const retireSensitiveState = useEffectEvent(() => {
-    retireEnvironmentLifetime();
-    setEnvironmentLifetimeRevision((revision) => revision + 1);
-    sensitiveEpoch.current += 1;
-    loadEpoch.current += 1;
-    favoritesEpoch.current += 1;
-    duplicateEnvironmentEpoch.current += 1;
-    configReadEpoch.current += 1;
-    dialogEpochRef.current += 1;
-    importEpochRef.current += 1;
-    importRevealEpochRef.current += 1;
-    historyEpoch.current += 1;
-    actionEpoch.current += 1;
-    actionPending.current = false;
-    setActionBusy(false);
-    configPendingRef.current = false;
-    importPendingRef.current = false;
-    closeModal();
-    void retireConfig();
-    void retireImport();
-    setSecrets({});
-    setFavorites([]);
-    setDuplicateEnvironmentId("");
-    setDuplicateEnvironments([]);
+    usageEpoch.current += 1;
+    retireTargetLifetime();
     setLogs([]);
     setVaultInstanceId(null);
-    setInspectorHistory(null);
-    setInspectorHistoryKey(null);
-    setImportReveals({});
-    setConfigDraft(null);
-    setImportRows([]);
-    setImportHandle(null);
-    setImportTarget(null);
-    setImportText("");
-    setModal(null);
     setInspectorOpen(false);
-    sessionLocked();
-    setLoadState("loading");
     void clearClipboard();
-    if (restoreTimer.current) {
-      window.clearTimeout(restoreTimer.current);
-      restoreTimer.current = null;
-    }
   });
   useEffect(() => {
     const offSession = window.keyharbor.vault.onSessionStateChanged(
@@ -1347,16 +1032,7 @@ const ProjectApp = () => {
         if (snapshot.state === "active") {
           sessionActive.current = true;
           setSessionIsActive(true);
-          const identityLifetime = captureEnvironmentLifetime();
-          void (async () => {
-            const result = await window.keyharbor.vault.instanceIdentity();
-            if (
-              result.success &&
-              isEnvironmentLifetimeCurrent(identityLifetime)
-            ) {
-              setVaultInstanceId(result.data.vaultInstanceId);
-            }
-          })();
+          void loadUsageContext();
           void loadFavorites();
           void loadSecrets(true);
         } else {
@@ -1372,36 +1048,19 @@ const ProjectApp = () => {
       } else {
         setMenu(null);
         setReveal(null);
+        setHistoryShown({});
         setImportReveals({});
         importRevealEpochRef.current += 1;
       }
     });
     const offSync = window.keyharbor.vault.onVaultDataSynced(() => {
       retireTargetLifetime();
-      const syncLifetime = captureEnvironmentLifetime();
       setSyncAt(Date.now());
-      void (async () => {
-        const [environments, projectResult] = await Promise.all([
-          loadEnvironmentSummaries(),
-          window.keyharbor.projects.get(),
-        ]);
-        if (
-          !isEnvironmentLifetimeCurrent(syncLifetime) ||
-          !sessionActive.current
-        ) {
-          return;
-        }
-        if (projectResult.success) {
-          setProjects(projectResult.data);
-        }
-        if (!environments.some((entry) => entry.id === target?.environmentId)) {
-          const replacement = projectResult.success
-            ? projectResult.data.find((entry) => entry.name === projectName)
-                ?.defaultEnvironmentId
-            : undefined;
-          setSelectedEnvironmentId(replacement || environments[0]?.id || null);
-        }
-      })();
+      // Fresh Environment metadata re-runs the target effect, which reloads
+      // favorites, secrets, and configuration for the selected Environment.
+      void loadEnvironmentSummaries();
+      void loadProjectContext();
+      void loadUsageContext();
     });
     const resize = () =>
       setOverlayMode(window.matchMedia("(max-width: 1100px)").matches);
@@ -1419,16 +1078,15 @@ const ProjectApp = () => {
       window.removeEventListener("blur", blur);
     };
   }, [
-    captureEnvironmentLifetime,
-    isEnvironmentLifetimeCurrent,
     loadSecrets,
     loadFavorites,
     loadEnvironmentSummaries,
-    target?.environmentId,
-    projectName,
+    loadProjectContext,
+    loadUsageContext,
     retireTargetLifetime,
     refreshConfiguration,
     importRevealEpochRef,
+    setHistoryShown,
     setImportReveals,
     setMenu,
     setOverlayMode,
@@ -1441,29 +1099,6 @@ const ProjectApp = () => {
     }, 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const revealKey = reveal?.key;
-  useEffect(() => {
-    if (!revealKey) {
-      return;
-    }
-    const timer = window.setInterval(() => tickReveal(), 1000);
-    return () => window.clearInterval(timer);
-  }, [revealKey, tickReveal]);
-  const importRevealCount = Object.keys(importReveals).length;
-  useEffect(() => {
-    if (!importRevealCount) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      const now = Date.now();
-      setImportReveals((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([, item]) => item.expiresAt > now)
-        )
-      );
-    }, 250);
-    return () => window.clearInterval(timer);
-  }, [importRevealCount, setImportReveals]);
   useEffect(() => {
     const result = configResult;
     if (
@@ -1535,7 +1170,7 @@ const ProjectApp = () => {
       setInspectorHistoryKey(key);
       setInspectorHistory(null);
       const result = await ensureActiveHistory(key);
-      if (live && selected === key) {
+      if (live) {
         setInspectorHistory(result);
       }
     })();
@@ -1544,16 +1179,12 @@ const ProjectApp = () => {
     };
   }, [selected, secrets, ensureActiveHistory]);
   const selectKey = useCallback(
-    (key: string, open = true) => {
+    (key: string) => {
       setReveal(null);
       setSelected(key);
-      if (open && overlayMode) {
-        setInspectorOpen(true);
-      } else if (!overlayMode) {
-        setInspectorOpen(true);
-      }
+      setInspectorOpen(true);
     },
-    [overlayMode, setInspectorOpen, setReveal, setSelected]
+    [setInspectorOpen, setReveal, setSelected]
   );
   if (
     selected &&
@@ -1582,7 +1213,7 @@ const ProjectApp = () => {
       );
     } else {
       notificationManager.show(
-        t("project.notifications.failedToExport"),
+        t("project.notifications.failedToCopy"),
         "error"
       );
     }
@@ -1601,7 +1232,7 @@ const ProjectApp = () => {
       expires: date,
       key,
       mode,
-      name: mode === "new" ? key : key,
+      name: key,
       originalExpiry: entry?.expiresAt ?? null,
       originalExpiryDate: date,
       tags: (entry?.tags || []).join(", "),
@@ -2803,15 +2434,12 @@ const ProjectApp = () => {
   ) => {
     retireTargetLifetime();
     const lifetime = captureEnvironmentLifetime();
-    const [updated, projectResult] = await Promise.all([
+    const [updated] = await Promise.all([
       loadEnvironmentSummaries(),
-      window.keyharbor.projects.get(),
+      loadProjectContext(),
     ]);
     if (!isEnvironmentLifetimeCurrent(lifetime) || !sessionActive.current) {
       return;
-    }
-    if (projectResult.success) {
-      setProjects(projectResult.data);
     }
     if (
       preferredEnvironmentId &&
@@ -2978,7 +2606,10 @@ const ProjectApp = () => {
               <ProjectSummary
                 entryCount={entries.length}
                 attention={attention}
-                updatedAt={projectUpdated}
+                updatedAt={
+                  projects.find((project) => project.name === projectName)
+                    ?.updatedAt || null
+                }
               />
             }
           >
@@ -3250,14 +2881,7 @@ const ProjectApp = () => {
                 row.key === key
                   ? {
                       ...row,
-                      choice:
-                        occurrenceId === null
-                          ? {
-                              action: "skip",
-                              explicit: true,
-                              occurrenceId: null,
-                            }
-                          : { action: "skip", explicit: true, occurrenceId },
+                      choice: { action: "skip", explicit: true, occurrenceId },
                     }
                   : row
               )
@@ -3311,10 +2935,7 @@ const ProjectApp = () => {
         }}
         history={{
           actionBusy,
-          closeModal: () => {
-            historyEpoch.current += 1;
-            closeModal();
-          },
+          closeModal,
           contextLabel,
           history,
           historyLoading,

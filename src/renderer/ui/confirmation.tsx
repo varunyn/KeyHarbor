@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { VaultSessionSnapshot } from "../../project/bridge";
 import { i18n } from "../i18n";
+import { useVaultSession } from "../use-vault-session";
 import { Button } from "./button";
 import {
   Dialog,
@@ -25,7 +25,6 @@ export const useConfirmation = () => {
   const mounted = useRef(true);
   const returnFocus = useRef<HTMLElement | null>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const session = useRef<VaultSessionSnapshot | null>(null);
   const finish = useCallback((confirmed: boolean) => {
     const resolve = pending.current;
     pending.current = null;
@@ -36,74 +35,55 @@ export const useConfirmation = () => {
   }, []);
   const cancelConfirmation = useCallback(() => finish(false), [finish]);
 
-  useEffect(() => {
-    mounted.current = true;
-    let live = true;
-    const updateSession = (next: VaultSessionSnapshot) => {
-      const prior = session.current;
-      if (prior && next.transitionId < prior.transitionId) {
-        return;
-      }
-      session.current = next;
-      if (
-        next.state !== "active" ||
-        (prior && prior.activeVaultId !== next.activeVaultId)
-      ) {
+  const session = useVaultSession({
+    onChange: ({ snapshot, vaultChanged }) => {
+      if (snapshot.state !== "active" || vaultChanged) {
         cancelConfirmation();
       }
-    };
-    const offSession =
-      window.keyharbor.vault.onSessionStateChanged(updateSession);
+    },
+    onSnapshotError: cancelConfirmation,
+  });
+
+  useEffect(() => {
+    mounted.current = true;
     const offReconciliation =
       window.keyharbor.vault.onReconciliationRequired(cancelConfirmation);
-    const readSession = async () => {
-      try {
-        const snapshot = await window.keyharbor.vault.sessionSnapshot();
-        if (live) {
-          updateSession(snapshot);
-        }
-      } catch {
-        if (live) {
-          cancelConfirmation();
-        }
-      }
-    };
-    readSession();
     window.addEventListener("pagehide", cancelConfirmation);
     return () => {
-      live = false;
       mounted.current = false;
-      offSession();
       offReconciliation();
       window.removeEventListener("pagehide", cancelConfirmation);
       cancelConfirmation();
     };
   }, [cancelConfirmation]);
 
-  const confirm = useCallback((next: ConfirmationOptions): Promise<boolean> => {
-    if (
-      !mounted.current ||
-      pending.current ||
-      (session.current && session.current.state !== "active")
-    ) {
-      return Promise.resolve(false);
-    }
-    const focused =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const menu = focused?.closest('[role="menu"]');
-    const openerId = menu?.getAttribute("aria-labelledby");
-    returnFocus.current = openerId
-      ? document.querySelector<HTMLElement>(`#${CSS.escape(openerId)}`)
-      : focused;
-    // The promise bridges a future user decision to the existing asynchronous action handlers.
-    // eslint-disable-next-line promise/avoid-new
-    return new Promise<boolean>((resolve) => {
-      pending.current = resolve;
-      setOptions(next);
-    });
-  }, []);
+  const confirm = useCallback(
+    (next: ConfirmationOptions): Promise<boolean> => {
+      if (
+        !mounted.current ||
+        pending.current ||
+        (session.current && session.current.state !== "active")
+      ) {
+        return Promise.resolve(false);
+      }
+      const focused =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      const menu = focused?.closest('[role="menu"]');
+      const openerId = menu?.getAttribute("aria-labelledby");
+      returnFocus.current = openerId
+        ? document.querySelector<HTMLElement>(`#${CSS.escape(openerId)}`)
+        : focused;
+      // The promise bridges a future user decision to the existing asynchronous action handlers.
+      // eslint-disable-next-line promise/avoid-new
+      return new Promise<boolean>((resolve) => {
+        pending.current = resolve;
+        setOptions(next);
+      });
+    },
+    [session]
+  );
 
   const confirmationDialog = options ? (
     <Dialog

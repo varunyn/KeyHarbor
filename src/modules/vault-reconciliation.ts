@@ -1,7 +1,7 @@
 import crypto = require("node:crypto");
 import fs = require("node:fs");
 import CryptoUtil = require("./crypto");
-import { requireVaultKey } from "./vault-helpers";
+import { fingerprintFile, requireVaultKey, sha256Hex } from "./vault-helpers";
 import {
   clone,
   createBaseline,
@@ -30,17 +30,6 @@ interface PendingPlan {
   conflicts: VaultConflictDetail[];
   allowedDecisions: readonly ("use_disk" | "keep_session")[];
 }
-
-const fingerprint = (bytes) =>
-  crypto.createHash("sha256").update(bytes).digest("hex");
-
-const diskMarker = (vaultPath) => {
-  try {
-    return fingerprint(fs.readFileSync(vaultPath));
-  } catch (error) {
-    return error?.code === "ENOENT" ? DISK_MISSING : DISK_UNREADABLE;
-  }
-};
 
 class VaultReconciliation {
   vault: VaultReconciliationHost;
@@ -75,7 +64,7 @@ class VaultReconciliation {
       };
     }
 
-    const diskFingerprint = fingerprint(bytes);
+    const diskFingerprint = sha256Hex(bytes);
     try {
       const decrypted = CryptoUtil.decryptJson(
         bytes,
@@ -202,7 +191,7 @@ class VaultReconciliation {
       throw error;
     }
 
-    const currentDiskFingerprint = diskMarker(this.vault.vaultPath);
+    const currentDiskFingerprint = fingerprintFile(this.vault.vaultPath);
     if (
       plan.sessionRevision !== this.vault.sessionRevision ||
       plan.diskFingerprint !== currentDiskFingerprint

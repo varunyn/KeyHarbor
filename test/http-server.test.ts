@@ -1,5 +1,4 @@
-import type HttpServerTypes = require("../src/modules/http-server");
-
+import type { HttpApprovalRequest } from "../src/modules/http-server-contracts";
 import { setupHttpVault as setup } from "./http-vault-fixture";
 
 const test = require("node:test");
@@ -48,10 +47,10 @@ test("sensitive actions require an active session without looking up a vault", a
 
 test("explicit Environment selectors resolve independently and omission targets the Project default", async (t) => {
   const { server } = await setup(t);
-  const approvals: HttpServerTypes.ApprovalRequest[] = [];
+  const approvals: HttpApprovalRequest[] = [];
   server.setApprovalCallback(
     // oxlint-disable-next-line eslint/require-await -- Approval mocks preserve asynchronous promise rejection behavior.
-    async (request: HttpServerTypes.ApprovalRequest) => {
+    async (request: HttpApprovalRequest) => {
       approvals.push(request);
       return { approved: true };
     }
@@ -298,10 +297,10 @@ test("getBatchSecrets revalidates the whole Environment and never resolves anoth
 
 test("createProject is not Environment-scoped and stays idempotent without approval", async (t) => {
   const { server, vault } = await setup(t);
-  const approvals: HttpServerTypes.ApprovalRequest[] = [];
+  const approvals: HttpApprovalRequest[] = [];
   server.setApprovalCallback(
     // oxlint-disable-next-line eslint/require-await -- Approval mocks preserve asynchronous promise rejection behavior.
-    async (request: HttpServerTypes.ApprovalRequest) => {
+    async (request: HttpApprovalRequest) => {
       approvals.push(request);
       return { approved: true };
     }
@@ -337,10 +336,10 @@ test("listSecretKeys scopes keys to the selected Environment", async (t) => {
   const { server, vault, devTarget } = await setup(t);
   vault.setSecret(devTarget, "DEV_ONLY", "synthetic");
   await vault.saveNow();
-  const approvals: HttpServerTypes.ApprovalRequest[] = [];
+  const approvals: HttpApprovalRequest[] = [];
   server.setApprovalCallback(
     // oxlint-disable-next-line eslint/require-await -- Approval mocks preserve asynchronous promise rejection behavior.
-    async (request: HttpServerTypes.ApprovalRequest) => {
+    async (request: HttpApprovalRequest) => {
       approvals.push(request);
       return { approved: true };
     }

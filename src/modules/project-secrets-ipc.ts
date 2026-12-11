@@ -4,6 +4,7 @@ import type {
   DataResult,
   EnvironmentTarget,
 } from "../project/bridge";
+import { isEnvironmentTarget } from "./environment-target";
 import { sessionErrorResponse } from "./project-bridge-support";
 
 export interface ApprovalTarget {
@@ -31,7 +32,6 @@ export interface SecretVaultLike {
   };
   getFavorites: () => unknown;
   getProjects: () => unknown;
-  getSecret: (target: EnvironmentTarget, key: unknown) => unknown;
   getSecretHistory: (target: EnvironmentTarget, key: unknown) => unknown;
   getSecrets: (target: EnvironmentTarget) => unknown;
   getStatistics: () => Record<string, unknown>;
@@ -93,48 +93,14 @@ export interface ProjectSecretsIpcDependencies {
       since: number,
       vaultInstanceId?: string | null
     ) => number;
-    logAccess: (
-      summary: string,
-      projectName: string,
-      keys: string[],
-      metadata: Record<string, unknown>
-    ) => void;
   };
   session: VaultSessionLike;
-  showApprovalDialog: (
-    request: unknown,
-    signal?: AbortSignal | null
-  ) => Promise<{ approved: boolean; reason?: string }>;
-  vaultManager?: {
-    getVaultList?: () => { id: string; name: string }[];
-  };
 }
 
 const TARGET_REQUIRED_FAILURE: BridgeFailure = Object.freeze({
   error: "A Project and Environment are required",
   success: false,
 });
-
-/** Desktop Secret operations require an explicit Project and Environment ID. */
-export const validEnvironmentTarget = (
-  target: unknown
-): target is EnvironmentTarget => {
-  if (!target || typeof target !== "object" || Array.isArray(target)) {
-    return false;
-  }
-  const candidate = target;
-  return (
-    Object.keys(candidate).length === 2 &&
-    Object.hasOwn(candidate, "projectName") &&
-    Object.hasOwn(candidate, "environmentId") &&
-    "projectName" in candidate &&
-    typeof candidate.projectName === "string" &&
-    candidate.projectName.trim().length > 0 &&
-    "environmentId" in candidate &&
-    typeof candidate.environmentId === "string" &&
-    candidate.environmentId.length > 0
-  );
-};
 
 export const captureApprovalTarget = (
   activeVault: SecretVaultLike,
@@ -181,7 +147,7 @@ const withTarget = <T>(
   target: unknown,
   operation: (validTarget: EnvironmentTarget) => Promise<T> | T
 ): Promise<T | BridgeFailure> => {
-  if (validEnvironmentTarget(target)) {
+  if (isEnvironmentTarget(target)) {
     return Promise.resolve(operation(target));
   }
   return Promise.resolve(TARGET_REQUIRED_FAILURE);
@@ -191,8 +157,6 @@ export const registerProjectSecretsIpc = ({
   ipcMain,
   logger,
   session,
-  showApprovalDialog,
-  vaultManager,
 }: ProjectSecretsIpcDependencies): void => {
   const withActiveVault = async (
     operation: (
@@ -287,14 +251,6 @@ export const registerProjectSecretsIpc = ({
       )
   );
 
-  ipcMain.handle("secret:rename", (_event, target, fromKey, toKey) =>
-    withTarget(target, (validTarget) =>
-      withActiveVault((activeVault) =>
-        activeVault.renameSecret(validTarget, fromKey, toKey)
-      )
-    )
-  );
-
   ipcMain.handle("secret:delete", (_event, target, key) =>
     withTarget(target, (validTarget) =>
       withActiveVault((activeVault) =>
@@ -342,63 +298,6 @@ export const registerProjectSecretsIpc = ({
           )
         : 0;
       return { ...stats, recentAccessCount };
-    })
-  );
-
-  ipcMain.handle("secret:get", (_event, target, key) =>
-    withTarget(target, async (validTarget) => {
-      try {
-        return await session.withActiveSession(
-          async ({ activeVault, signal }) => {
-            const captured = captureApprovalTarget(
-              activeVault,
-              validTarget,
-              session,
-              vaultManager
-            );
-            const secret = activeVault.getSecret(validTarget, key);
-            const keyName = typeof key === "string" ? key : String(key);
-            const result = await showApprovalDialog(
-              { ...captured, action: "read", keys: [keyName] },
-              signal
-            );
-            if (!result.approved) {
-              return { error: "Access denied", success: false };
-            }
-            if (
-              !sameApprovalTarget(
-                captured,
-                captureApprovalTarget(
-                  activeVault,
-                  validTarget,
-                  session,
-                  vaultManager
-                )
-              ) ||
-              JSON.stringify(secret) !==
-                JSON.stringify(activeVault.getSecret(validTarget, key))
-            ) {
-              return {
-                code: "ENVIRONMENT_TARGET_STALE",
-                error: "Target changed. Request approval again.",
-                success: false,
-              };
-            }
-            logger?.logAccess("Secret read", captured.projectName, [keyName], {
-              action: "read",
-              environmentId: captured.environmentId,
-              environmentName: captured.environmentName,
-              outcome: "approved",
-              projectName: captured.projectName,
-              vaultId: captured.vaultId,
-              vaultInstanceId: captured.vaultInstanceId,
-            });
-            return { data: secret, success: true };
-          }
-        );
-      } catch (error) {
-        return sessionErrorResponse(error);
-      }
     })
   );
 

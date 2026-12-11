@@ -2,17 +2,19 @@ import fs from "node:fs";
 import os from "node:os";
 
 import type { BridgeFailure } from "../project/bridge";
+import { canonical } from "./env-text-import-support";
+import { isEnvironmentTarget } from "./environment-target";
 import { sessionErrorResponse } from "./project-bridge-support";
 import {
   captureApprovalTarget,
   sameApprovalTarget,
-  validEnvironmentTarget,
 } from "./project-secrets-ipc";
 import type {
   ApprovalTarget,
   SecretVaultLike,
   VaultSessionLike,
 } from "./project-secrets-ipc";
+import { SECRET_KEY_PATTERN } from "./secret-creation";
 
 export interface ProjectBackupIdentity {
   sessionTransitionId: number | string | undefined;
@@ -28,6 +30,8 @@ interface CapturedProjectBackup {
   identity: ProjectBackupIdentity;
   encryptedBackup: Buffer;
 }
+
+const EXPORT_FILE_MODE = 0o600;
 
 const EXPORT_MODES = ["example", "references", "raw"] as const;
 type ExportMode = (typeof EXPORT_MODES)[number];
@@ -102,23 +106,6 @@ export const sameProjectBackupIdentity = (
   left.defaultEnvironmentId === right.defaultEnvironmentId &&
   left.fingerprint === right.fingerprint;
 
-/** Canonical form so data drift during a native picker is detected, not exported. */
-const canonicalValue = (value: unknown): string => {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalValue).join(",")}]`;
-  }
-  // SAFETY: The branch above excludes primitives and arrays; values remain unknown for recursive serialization.
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record)
-    // eslint-disable-next-line unicorn/no-array-sort
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalValue(record[key])}`)
-    .join(",")}}`;
-};
-
 const encodeEnvValue = (value: unknown): string => {
   if (value === undefined || value === null) {
     return '""';
@@ -135,17 +122,22 @@ const encodeEnvValue = (value: unknown): string => {
   return `"${escaped}"`;
 };
 
+/**
+ * Creates the file owner-only before any content is written. `mode` applies
+ * only to new files, so an overwritten file is restricted before writing too.
+ */
 export const writeExportFile = (
   filePath: string,
   content: string | Buffer
 ): void => {
-  fs.writeFileSync(filePath, content);
+  const descriptor = fs.openSync(filePath, "w", EXPORT_FILE_MODE);
   try {
     if (os.platform() !== "win32") {
-      fs.chmodSync(filePath, 0o600);
+      fs.fchmodSync(descriptor, EXPORT_FILE_MODE);
     }
-  } catch {
-    // Best-effort desktop cleanup must not replace the primary action result.
+    fs.writeFileSync(descriptor, content);
+  } finally {
+    fs.closeSync(descriptor);
   }
 };
 
@@ -192,7 +184,7 @@ export const registerProjectTransferIpc = ({
   ipcMain.handle(
     "secrets:export",
     async (_event, target, mode = "raw", options = {}) => {
-      if (!validEnvironmentTarget(target)) {
+      if (!isEnvironmentTarget(target)) {
         return TARGET_REQUIRED_FAILURE;
       }
       if (!isExportMode(mode)) {
@@ -221,7 +213,7 @@ export const registerProjectTransferIpc = ({
           const secrets = activeVault.getSecrets(target);
           return {
             secrets,
-            secretsSnapshot: canonicalValue(secrets),
+            secretsSnapshot: canonical(secrets),
             target: captureApprovalTarget(
               activeVault,
               target,
@@ -284,7 +276,7 @@ export const registerProjectTransferIpc = ({
               captured,
               captureApprovalTarget(activeVault, target, session, vaultManager)
             ) ||
-            canonicalValue(activeVault.getSecrets(target)) !==
+            canonical(activeVault.getSecrets(target)) !==
               admission.secretsSnapshot
           ) {
             return {
@@ -300,7 +292,8 @@ export const registerProjectTransferIpc = ({
           const { secrets } = admission;
           const lines: string[] = [];
           for (const [key, secret] of Object.entries(secrets)) {
-            if (typeof key !== "string" || /[\r\n\0=]/u.test(key)) {
+            // Only keys the .env parser accepts are written, so every export re-imports.
+            if (!SECRET_KEY_PATTERN.test(key)) {
               return {
                 error: `Invalid key for .env export: ${String(key)}`,
                 success: false,

@@ -34,8 +34,6 @@ const handlers = new Map<
   (_event: unknown, ...args: unknown[]) => unknown
 >();
 
-let approvalDecision = { approved: true };
-
 before(async () => {
   vaultManager.init();
   await session.open({
@@ -45,13 +43,8 @@ before(async () => {
   });
   registerProjectSecretsIpc({
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
-    logger: {
-      countCompletedAccess: () => 5,
-      logAccess: () => {},
-    },
+    logger: { countCompletedAccess: () => 5 },
     session,
-    showApprovalDialog: () => Promise.resolve(approvalDecision),
-    vaultManager,
   });
 });
 
@@ -115,23 +108,9 @@ test("Project and Secret IPC handlers manage projects, secrets, and favorites co
   assert.equal(getSecretsResult.success, true);
   assert.equal(getSecretsResult.data.API_KEY.value, "secret-val-123");
 
-  // 6. Read secret with approval
-  approvalDecision = { approved: true };
-  const readSecretResult = await invoke<{
-    data: { value: string };
-    success: boolean;
-  }>("secret:get", target, "API_KEY");
-  assert.equal(readSecretResult.success, true);
-  assert.equal(readSecretResult.data.value, "secret-val-123");
-
-  // 7. Read secret when denied
-  approvalDecision = { approved: false };
-  const deniedResult = await invoke<{
-    error: string;
-    success: boolean;
-  }>("secret:get", target, "API_KEY");
-  assert.equal(deniedResult.success, false);
-  assert.equal(deniedResult.error, "Access denied");
+  // 6. Removed renderer-only channels stay unregistered.
+  assert.equal(handlers.has("secret:get"), false);
+  assert.equal(handlers.has("secret:rename"), false);
 
   // 8. Update secret validation (reject non-string or empty keys)
   const invalidFromKey = await invoke<{ error: string; success: boolean }>(

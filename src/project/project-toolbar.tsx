@@ -13,7 +13,7 @@ import { Input } from "../renderer/ui/input";
 import { cn } from "../renderer/ui/utils";
 import { Icon } from "./components";
 
-export type ProjectExportMode = "example" | "references" | "backup" | "raw";
+type ProjectExportMode = "example" | "references" | "backup" | "raw";
 interface ProjectToolbarProps {
   search: string;
   setSearch: (search: string) => void;

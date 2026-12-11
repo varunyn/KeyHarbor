@@ -7,6 +7,7 @@ import {
   normalizeVaultDataValue,
   VAULT_FORMAT_VERSION,
 } from "./vault-normalization";
+import { reconcileExternalChangeOrThrow } from "./vault-persistence";
 import type {
   VaultBoundaryValue,
   VaultData,
@@ -52,7 +53,6 @@ export interface VaultAuthHost {
   _assertLegacyInputsUnchanged: () => void;
   _persistLegacyIdentity: () => Promise<boolean>;
   _setDiskHashFromCiphertext: (ciphertext: Buffer) => void;
-  _normalizeData: () => void;
   _refreshSyncBaseline: () => void;
   _isDiskStale: () => boolean;
   reconcileExternalChange: (options?: {
@@ -60,6 +60,21 @@ export interface VaultAuthHost {
   }) => Promise<VaultReconcileExternalResult>;
   _currentDiskFingerprint: () => string;
 }
+
+// Best-effort repair of owner-only permissions on an existing Vault file.
+const ensureOwnerOnlyMode = (filePath: string): void => {
+  try {
+    const stats = fs.statSync(filePath);
+    // Extract POSIX permission bits without file-type bits.
+    // eslint-disable-next-line no-bitwise
+    const mode = stats.mode & 0o777;
+    if (mode !== 0o600) {
+      fs.chmodSync(filePath, 0o600);
+    }
+  } catch {
+    // Best-effort cleanup or recovery probing must preserve the primary result.
+  }
+};
 
 export const exists = (vault: VaultAuthHost): boolean =>
   (fs.existsSync(vault.vaultPath) && fs.existsSync(vault.saltPath)) ||
@@ -171,17 +186,7 @@ export const loadVaultData = (
   key: Buffer | Uint8Array,
   errorMessage: string
 ): void => {
-  try {
-    const stats = fs.statSync(vault.vaultPath);
-    // Extract POSIX permission bits without file-type bits.
-    // eslint-disable-next-line no-bitwise
-    const mode = stats.mode & 0o777;
-    if (mode !== 0o600) {
-      fs.chmodSync(vault.vaultPath, 0o600);
-    }
-  } catch {
-    // Best-effort cleanup or recovery probing must preserve the primary result.
-  }
+  ensureOwnerOnlyMode(vault.vaultPath);
 
   const unlockedKey = Buffer.from(key);
   vault.key = unlockedKey;
@@ -232,16 +237,13 @@ export const loadVaultData = (
   }
 };
 
-export const unlock = async (
-  vault: VaultAuthHost,
-  password: string
-): Promise<void> => {
+// Selects versioned files, falling back to legacy files that still need migration.
+const selectUnlockPaths = (vault: VaultAuthHost): boolean => {
   vault.vaultPath = vault.versionedVaultPath;
   vault.saltPath = vault.versionedSaltPath;
   if (!vault.exists()) {
     throw new Error("Vault does not exist");
   }
-
   const hasV2Vault = fs.existsSync(vault.vaultPath);
   const hasV2Salt = fs.existsSync(vault.saltPath);
   if (hasV2Vault !== hasV2Salt) {
@@ -254,70 +256,18 @@ export const unlock = async (
     vault.vaultPath = vault.legacyVaultPath;
     vault.saltPath = vault.legacySaltPath;
   }
-  try {
-    const stats = fs.statSync(vault.saltPath);
-    // Extract POSIX permission bits without file-type bits.
-    // eslint-disable-next-line no-bitwise
-    const mode = stats.mode & 0o777;
-    if (mode !== 0o600) {
-      fs.chmodSync(vault.saltPath, 0o600);
-    }
-  } catch {
-    // Best-effort cleanup or recovery probing must preserve the primary result.
-  }
-
-  const saltBytes = fs.readFileSync(vault.saltPath);
-  if (usingLegacy) {
-    vault._legacySaltLoadedFingerprint = sha256Hex(saltBytes);
-  }
-  const saltHex = saltBytes.toString("utf-8");
-  const salt = Buffer.from(saltHex, "hex");
-  const key = CryptoUtil.deriveKey(password, salt);
-  try {
-    try {
-      loadVaultData(vault, key, "Invalid password");
-      if (usingLegacy) {
-        await vault._migrateLegacyFiles();
-      } else {
-        vault._assertLegacyInputsUnchanged();
-      }
-      await vault._persistLegacyIdentity();
-    } catch (error) {
-      if (!vault.isLocked) {
-        vault.seal();
-      }
-      vault.vaultPath = vault.versionedVaultPath;
-      vault.saltPath = vault.versionedSaltPath;
-      throw error;
-    }
-  } finally {
-    key.fill(0);
-  }
+  return usingLegacy;
 };
 
-export const unlockWithKey = async (
+// Loads and migrates the Vault; any failure seals it and restores the versioned paths.
+const openWithKey = async (
   vault: VaultAuthHost,
-  key: Buffer | Uint8Array
+  key: Buffer | Uint8Array,
+  errorMessage: string,
+  usingLegacy: boolean
 ): Promise<void> => {
-  vault.vaultPath = vault.versionedVaultPath;
-  vault.saltPath = vault.versionedSaltPath;
-  if (!vault.exists()) {
-    throw new Error("Vault does not exist");
-  }
-  const hasV2Vault = fs.existsSync(vault.vaultPath);
-  const hasV2Salt = fs.existsSync(vault.saltPath);
-  if (hasV2Vault !== hasV2Salt) {
-    throw new Error(
-      "Versioned Vault files are incomplete; restore the encrypted backup before retrying"
-    );
-  }
-  const usingLegacy = !hasV2Vault && fs.existsSync(vault.legacyVaultPath);
-  if (usingLegacy) {
-    vault.vaultPath = vault.legacyVaultPath;
-    vault.saltPath = vault.legacySaltPath;
-  }
   try {
-    loadVaultData(vault, key, "Invalid key");
+    loadVaultData(vault, key, errorMessage);
     if (usingLegacy) {
       await vault._migrateLegacyFiles();
     } else {
@@ -334,6 +284,35 @@ export const unlockWithKey = async (
   }
 };
 
+export const unlock = async (
+  vault: VaultAuthHost,
+  password: string
+): Promise<void> => {
+  const usingLegacy = selectUnlockPaths(vault);
+  ensureOwnerOnlyMode(vault.saltPath);
+
+  const saltBytes = fs.readFileSync(vault.saltPath);
+  if (usingLegacy) {
+    vault._legacySaltLoadedFingerprint = sha256Hex(saltBytes);
+  }
+  const saltHex = saltBytes.toString("utf-8");
+  const salt = Buffer.from(saltHex, "hex");
+  const key = CryptoUtil.deriveKey(password, salt);
+  try {
+    await openWithKey(vault, key, "Invalid password", usingLegacy);
+  } finally {
+    key.fill(0);
+  }
+};
+
+export const unlockWithKey = async (
+  vault: VaultAuthHost,
+  key: Buffer | Uint8Array
+): Promise<void> => {
+  const usingLegacy = selectUnlockPaths(vault);
+  await openWithKey(vault, key, "Invalid key", usingLegacy);
+};
+
 export const verifyPassword = (
   vault: VaultAuthHost,
   password: string
@@ -348,7 +327,11 @@ export const verifyPassword = (
   const derived = CryptoUtil.deriveKey(password, salt);
   // SAFETY: vault.key is non-null when vault is unlocked.
   const activeKey = vault.key as Buffer;
-  return derived.length === activeKey.length && derived.equals(activeKey);
+  try {
+    return derived.length === activeKey.length && derived.equals(activeKey);
+  } finally {
+    derived.fill(0);
+  }
 };
 
 export const changePassword = async (
@@ -366,28 +349,24 @@ export const changePassword = async (
   const currentKey = CryptoUtil.deriveKey(currentPassword, salt);
   // SAFETY: vault.key is non-null when vault is unlocked.
   const activeKey = vault.key as Buffer;
-  if (currentKey.length !== activeKey.length || !currentKey.equals(activeKey)) {
+  const currentKeyMatches =
+    currentKey.length === activeKey.length && currentKey.equals(activeKey);
+  currentKey.fill(0);
+  if (!currentKeyMatches) {
     throw new Error("Invalid current password");
   }
 
   if (vault._isDiskStale()) {
-    const result = await vault.reconcileExternalChange({ origin: "save" });
-    if (result.status === "needs_resolution") {
-      const error = new Error("Vault reconciliation required");
-      error.code = "VAULT_RECONCILIATION_REQUIRED";
-      throw error;
-    }
+    await reconcileExternalChangeOrThrow(vault);
   }
 
   const newSalt = CryptoUtil.generateSalt();
   const newKey = CryptoUtil.deriveKey(newPassword, newSalt);
   const previousKey = vault.key;
   const previousVaultBytes = fs.readFileSync(vault.vaultPath);
-  const previousSaltHex = saltHex;
   const saltTemporaryPath = `${vault.saltPath}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`;
   let vaultReencrypted = false;
   let reencryptedVaultFingerprint: string | null = null;
-  let saltReplaced = false;
 
   vault.key = newKey;
   try {
@@ -399,10 +378,11 @@ export const changePassword = async (
       mode: 0o600,
     });
     await fs.promises.chmod(saltTemporaryPath, 0o600);
+    // Replacing the salt is the final step: once it succeeds, nothing needs rollback.
     await fs.promises.rename(saltTemporaryPath, vault.saltPath);
-    saltReplaced = true;
   } catch (error) {
     vault.key = previousKey;
+    newKey.fill(0);
     try {
       await fs.promises.unlink(saltTemporaryPath);
     } catch {
@@ -421,12 +401,6 @@ export const changePassword = async (
         vault._setDiskHashFromCiphertext(previousVaultBytes);
         vault._refreshSyncBaseline();
       }
-      if (saltReplaced) {
-        await fs.promises.writeFile(vault.saltPath, previousSaltHex, {
-          encoding: "utf-8",
-          mode: 0o600,
-        });
-      }
     } catch (rollbackError) {
       // SAFETY: Catch error is checked as an object record before extracting message.
       const err = rollbackError as VaultBoundaryValue;
@@ -438,5 +412,9 @@ export const changePassword = async (
       console.error("Failed to roll back the vault password change:", msg);
     }
     throw error;
+  }
+  // The Vault now holds only the new key; the replaced key is unreferenced.
+  if (Buffer.isBuffer(previousKey)) {
+    previousKey.fill(0);
   }
 };

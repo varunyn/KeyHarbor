@@ -4,22 +4,23 @@ import { publicTarget, safeError } from "./project-configuration-support";
 import type {
   ConfigStoredSecret,
   ConfigurationStatus,
-  ReviewBinding,
+  TemplateDiagnostics,
   TemplateResult,
-  ValidTemplateInput,
 } from "./project-configuration-types";
 import type {
   ReviewBaseline,
   ReviewBaselineSnapshot,
+  ReviewInput,
+  ReviewTargetBinding,
   ReviewVault,
 } from "./review-contracts";
+import { loadReviewInputText } from "./review-input";
 
-const fs = require("node:fs");
-const { TextDecoder } = require("node:util");
-const { parseEnvironmentText, MAX_INPUT_BYTES } = require("./env-text-parser");
-const { normalizeRequiredKeys } = require("./project-configuration-baseline");
-
-export { MAX_INPUT_BYTES };
+const { parseEnvironmentText } = require("./env-text-parser");
+const {
+  isRequiredKeyName,
+  normalizeRequiredKeys,
+} = require("./project-configuration-baseline");
 
 export const evaluateSnapshot = (
   requiredKeys: string[],
@@ -101,7 +102,7 @@ export const evaluate = (
   activeVault: ReviewVault,
   selector: BoundaryValue,
   baseline: ReviewBaselineSnapshot & { configurationBaseline: ReviewBaseline },
-  target: ReviewBinding,
+  target: ReviewTargetBinding,
   now: Date
 ) => {
   const snapshot = activeVault.getImportProjectSnapshot(
@@ -122,93 +123,46 @@ export const evaluate = (
   };
 };
 
-export const readLimitedFile = async (filePath: string): Promise<Buffer> => {
-  let file;
-  try {
-    // Node file-open flags require a bitmask; nonblocking avoids hanging on special files.
-    // eslint-disable-next-line no-bitwise
-    const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0);
-    file = await fs.promises.open(filePath, flags);
-    const stats = await file.stat();
-    if (!stats.isFile()) {
-      throw safeError("CONFIGURATION_INVALID_FILE");
-    }
-    if (stats.size > MAX_INPUT_BYTES) {
-      throw safeError("CONFIGURATION_INPUT_TOO_LARGE");
-    }
-    const chunks: Buffer[] = [];
-    let total = 0;
-    let position = 0;
-    while (total <= MAX_INPUT_BYTES) {
-      const buffer = Buffer.alloc(
-        Math.min(64 * 1024, MAX_INPUT_BYTES + 1 - total)
-      );
-      // Each bounded read advances this file offset; parallel reads would race the limit.
-      // eslint-disable-next-line no-await-in-loop
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
-      if (bytesRead === 0) {
-        break;
-      }
-      chunks.push(buffer.subarray(0, bytesRead));
-      total += bytesRead;
-      position += bytesRead;
-    }
-    if (total > MAX_INPUT_BYTES) {
-      throw safeError("CONFIGURATION_INPUT_TOO_LARGE");
-    }
-    return Buffer.concat(chunks, total);
-  } catch (error) {
-    if (error.code?.startsWith("CONFIGURATION_")) {
-      throw error;
-    }
-    throw safeError("CONFIGURATION_FILE_READ_FAILED");
-  } finally {
-    try {
-      await file?.close();
-    } catch {
-      // Closing is best effort and must not replace a read result or its error.
-    }
-  }
-};
+const invalidTemplate = (
+  diagnostics: TemplateDiagnostics[]
+): TemplateResult => ({
+  diagnostics,
+  duplicateNames: 0,
+  requiredKeys: [],
+});
 
 export const readTemplate = async (
-  input: ValidTemplateInput
+  input: ReviewInput
 ): Promise<TemplateResult> => {
-  let content: string;
-  if (input.source === "text") {
-    const { content: text } = input;
-    if (!isStringValue(text)) {
-      throw safeError("CONFIGURATION_INVALID_INPUT");
-    }
-    if (Buffer.byteLength(text, "utf-8") > MAX_INPUT_BYTES) {
-      throw safeError("CONFIGURATION_INPUT_TOO_LARGE");
-    }
-    content = text;
-  } else {
-    const { filePath } = input;
-    if (!isStringValue(filePath) || filePath.length === 0) {
-      throw safeError("CONFIGURATION_INVALID_INPUT");
-    }
-    const bytes = await readLimitedFile(filePath);
-    content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const loaded = await loadReviewInputText(input);
+  if (!loaded.success) {
+    throw safeError(`CONFIGURATION_${loaded.reason}`);
   }
+  const { content } = loaded;
   const parsed = parseEnvironmentText(content);
   if (parsed.diagnostics.length > 0) {
-    return {
-      diagnostics: parsed.diagnostics.map(
-        ({
-          line,
+    return invalidTemplate(
+      parsed.diagnostics.map(
+        ({ line, code, message }: TemplateDiagnostics) => ({
           code,
+          line,
           message,
-        }: {
-          line: number;
-          code: string;
-          message: string;
-        }) => ({ code, line, message })
-      ),
-      duplicateNames: 0,
-      requiredKeys: [],
-    };
+        })
+      )
+    );
+  }
+  // Secret keys may contain `.` and `-`, but required keys stay shell
+  // identifiers so a baseline always maps onto environment variables.
+  const keyDiagnostics: TemplateDiagnostics[] = parsed.assignments
+    .filter(({ key }: { key: string }) => !isRequiredKeyName(key))
+    .map(({ line }: { line: number }) => ({
+      code: "invalid_key",
+      line,
+      message:
+        "Required keys must use letters, digits, or underscores and start with a letter or underscore.",
+    }));
+  if (keyDiagnostics.length > 0) {
+    return invalidTemplate(keyDiagnostics);
   }
   const occurrenceCounts = new Map<string, number>();
   for (const { key } of parsed.assignments) {
@@ -218,17 +172,13 @@ export const readTemplate = async (
   try {
     requiredKeys = normalizeRequiredKeys([...occurrenceCounts.keys()]);
   } catch {
-    return {
-      diagnostics: [
-        {
-          code: "invalid_template",
-          line: 1,
-          message: "The template does not contain a valid required-key list.",
-        },
-      ],
-      duplicateNames: 0,
-      requiredKeys: [],
-    };
+    return invalidTemplate([
+      {
+        code: "invalid_template",
+        line: 1,
+        message: "The template does not contain a valid required-key list.",
+      },
+    ]);
   }
   const duplicateNames = [...occurrenceCounts.values()].filter(
     (count) => count > 1

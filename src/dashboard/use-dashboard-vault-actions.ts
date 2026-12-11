@@ -1,3 +1,4 @@
+import { VAULT_PASSWORD_MIN_LENGTH } from "../modules/vault-password-policy";
 import type { VaultListEntry } from "../project/bridge";
 import { runWithCleanup as finalizeOperation } from "../renderer/async-operation";
 import { notificationManager } from "../renderer/notifications";
@@ -191,6 +192,15 @@ export const useDashboardVaultActions = (
       setForm((current) => ({
         ...current,
         error: t("vault.notifications.pathRequired"),
+      }));
+      return;
+    }
+    if (form.password.length < VAULT_PASSWORD_MIN_LENGTH) {
+      setForm((current) => ({
+        ...current,
+        error: t("vault.notifications.passwordTooShort", {
+          count: VAULT_PASSWORD_MIN_LENGTH,
+        }),
       }));
       return;
     }

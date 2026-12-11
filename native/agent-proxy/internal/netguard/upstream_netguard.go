@@ -13,13 +13,29 @@ import (
 // ErrBlockedAddress supports safe diagnostics without exposing raw dial errors.
 var ErrBlockedAddress = errors.New("destination blocked by network policy")
 
-// alwaysBlocked contains IP ranges that are blocked regardless of policy.
-// These are metadata service endpoints and other dangerous destinations.
+// alwaysBlocked contains cloud metadata and credential endpoints that stay
+// blocked even when private-network access is enabled.
 var alwaysBlocked = []net.IPNet{
-	// AWS/GCP/Azure IMDS
+	// AWS, GCP, Azure, OpenStack, and most other providers' IMDS
 	parseCIDR("169.254.169.254/32"),
-	// AWS IMDSv2 IPv6
+	// AWS ECS task metadata and credentials
+	parseCIDR("169.254.170.2/32"),
+	// AWS EKS Pod Identity credentials
+	parseCIDR("169.254.170.23/32"),
+	// Tencent Cloud metadata
+	parseCIDR("169.254.0.23/32"),
+	// Oracle Cloud IMDS
+	parseCIDR("192.0.0.192/32"),
+	// Alibaba Cloud metadata
+	parseCIDR("100.100.100.200/32"),
+	// Azure WireServer (a globally routable address)
+	parseCIDR("168.63.129.16/32"),
+	// AWS IMDS IPv6
 	parseCIDR("fd00:ec2::254/128"),
+	// AWS EKS Pod Identity IPv6
+	parseCIDR("fd00:ec2::23/128"),
+	// GCP metadata IPv6
+	parseCIDR("fd20:ce::254/128"),
 }
 
 // privateRanges contains RFC-1918 and other private/reserved ranges.
@@ -61,7 +77,7 @@ func parseCIDR(s string) net.IPNet {
 	return *ipNet
 }
 
-// isBlockedIP checks if an IP is blocked. IMDS endpoints are always blocked.
+// isBlockedIP checks if an IP is blocked. Metadata endpoints are always blocked.
 func isBlockedIP(ip net.IP, allowPrivate bool) bool {
 	for _, n := range alwaysBlocked {
 		if n.Contains(ip) {
@@ -78,7 +94,7 @@ func isBlockedIP(ip net.IP, allowPrivate bool) bool {
 }
 
 // SafeDialContext returns a DialContext function that blocks connections to
-// forbidden IP ranges. When allowPrivate is true, only IMDS endpoints and
+// forbidden IP ranges. When allowPrivate is true, only metadata endpoints and
 // non-unicast destinations remain blocked.
 //
 // Resolution and address selection are left to net.Dialer, which tries every

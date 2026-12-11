@@ -1,7 +1,11 @@
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 
+import { i18n } from "../i18n";
 import { cn } from "./utils";
+
+/** Revealed passwords hide again after this limit, matching other credential reveals. */
+const REVEAL_LIMIT_MS = 30_000;
 
 export interface PasswordInputProps extends Omit<
   React.ComponentProps<"input">,
@@ -19,6 +23,19 @@ const PasswordInput = ({
   ...props
 }: PasswordInputProps) => {
   const [visible, setVisible] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    const hide = () => setVisible(false);
+    const timer = window.setTimeout(hide, REVEAL_LIMIT_MS);
+    window.addEventListener("blur", hide);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("blur", hide);
+    };
+  }, [visible]);
 
   return (
     <div className="relative flex w-full items-center">
@@ -41,7 +58,9 @@ const PasswordInput = ({
           disabled={disabled}
           onClick={() => setVisible((prev) => !prev)}
           className="text-muted-foreground hover:text-foreground absolute right-2.5 flex size-5 items-center justify-center rounded transition-colors focus:outline-none disabled:opacity-50"
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={i18n.t(
+            visible ? "common.hidePassword" : "common.showPassword"
+          )}
         >
           {visible ? (
             <EyeOff className="size-3.5" aria-hidden="true" />

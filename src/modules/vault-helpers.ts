@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 
 import type {
   SecretHistoryEntry,
@@ -47,12 +48,86 @@ export const isFunction = (
 export const readStringOrNull = (value: VaultBoundaryValue): string | null =>
   isString(value) ? value : null;
 
-export const copyJsonData = <T>(value: T): T =>
-  // eslint-disable-next-line unicorn/prefer-structured-clone
-  JSON.parse(JSON.stringify(value));
+export const getOwn = <T>(
+  record: Readonly<Record<string, T>> | null | undefined,
+  key: string
+): T | undefined =>
+  record && Object.hasOwn(record, key) ? record[key] : undefined;
+
+// Define instead of assign so a "__proto__" key stays an own data property.
+export const setOwn = <T>(
+  record: Record<string, T>,
+  key: string,
+  value: T
+): void => {
+  Object.defineProperty(record, key, {
+    configurable: true,
+    enumerable: true,
+    value,
+    writable: true,
+  });
+};
+
+const restoreNullPrototypes = (
+  source: VaultBoundaryValue,
+  copy: VaultBoundaryValue
+): VaultBoundaryValue => {
+  if (Array.isArray(copy)) {
+    const sourceEntries: readonly VaultBoundaryValue[] = Array.isArray(source)
+      ? source
+      : [];
+    return copy.map((entry, index) =>
+      restoreNullPrototypes(sourceEntries[index], entry)
+    );
+  }
+  if (!isObjectRecord(copy)) {
+    return copy;
+  }
+  const sourceRecord = isObjectRecord(source) ? source : null;
+  const target: VaultBoundaryRecord =
+    sourceRecord !== null && Object.getPrototypeOf(sourceRecord) === null
+      ? Object.create(null)
+      : {};
+  for (const [key, entry] of Object.entries(copy)) {
+    setOwn(
+      target,
+      key,
+      restoreNullPrototypes(getOwn(sourceRecord, key), entry)
+    );
+  }
+  return target;
+};
+
+// Copy through the persisted JSON format to retain its omission and coercion behavior,
+// while keeping null-prototype dictionaries so user-chosen keys such as "toString"
+// never resolve to Object.prototype members and "__proto__" survives as an own key.
+export const copyJsonData = <T>(value: T): T => {
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) {
+    throw new TypeError("The JSON value cannot be serialized");
+  }
+  // SAFETY: JSON values parse to the boundary value union; source and copy share shape.
+  return restoreNullPrototypes(
+    value as VaultBoundaryValue,
+    JSON.parse(serialized) as VaultBoundaryValue
+  ) as T;
+};
 
 export const sha256Hex = (buffer: crypto.BinaryLike): string =>
   crypto.createHash("sha256").update(buffer).digest("hex");
+
+// SHA-256 of a file's bytes, or a stable marker when it is missing or unreadable.
+export const fingerprintFile = (filePath: string): string => {
+  try {
+    return sha256Hex(fs.readFileSync(filePath));
+  } catch (error) {
+    // SAFETY: Catch error is checked as an object record for ENOENT code before returning fallback.
+    const err = error as VaultBoundaryValue;
+    return isObjectRecord(err) && err.code === "ENOENT"
+      ? "missing"
+      : "unreadable";
+  }
+};
 
 export const unsupportedVaultFormat = (message: string): Error => {
   const error = new Error(message);
@@ -101,12 +176,7 @@ export const validateEnvironmentSecrets = (
     if (isString(secret)) {
       continue;
     }
-    if (
-      !secret ||
-      !isObjectRecord(secret) ||
-      Array.isArray(secret) ||
-      !isString(secret.value)
-    ) {
+    if (!isObjectRecord(secret) || !isString(secret.value)) {
       throw new Error("Invalid Vault secret record");
     }
     const record = secret;
@@ -130,11 +200,7 @@ export const validateEnvironmentSecrets = (
       record.history !== undefined &&
       (!Array.isArray(record.history) ||
         record.history.some((rawEntry) => {
-          if (
-            !rawEntry ||
-            !isObjectRecord(rawEntry) ||
-            Array.isArray(rawEntry)
-          ) {
+          if (!isObjectRecord(rawEntry)) {
             return true;
           }
           const entry = rawEntry;

@@ -8,7 +8,10 @@ import {
   CLOSED_SYSTEM_VAULT,
   SYSTEM_VAULT_ID,
 } from "./vault-manager-helpers.js";
-import { wireVaultConflict } from "./vault-manager-registry.js";
+import {
+  openSecondaryVault,
+  wireVaultConflict,
+} from "./vault-manager-secondary.js";
 import type { VaultManagerHost } from "./vault-manager-types.js";
 import Vault = require("./vault");
 
@@ -65,33 +68,11 @@ const finishUnlock = async (manager: VaultManagerHost): Promise<void> => {
     manager.vaultsConfig.otherVaults
       .filter((v) => v.encryptionKey)
       .map(async (vaultEntry) => {
-        let keyBuffer;
         try {
-          const vault = new Vault(vaultEntry.path, {
-            vaultId: vaultEntry.id,
-          });
-          if (!vault.exists()) {
-            return;
-          }
-          keyBuffer = Buffer.from(vaultEntry.encryptionKey, "hex");
-          await vault.unlockWithKey(keyBuffer);
-          if (
-            vaultEntry.vaultInstanceId &&
-            vaultEntry.vaultInstanceId !== vault.getVaultInstanceId()
-          ) {
-            const error = new Error(
-              "Vault identity does not match configuration"
-            );
-            error.code = "VAULT_IDENTITY_MISMATCH";
-            throw error;
-          }
-          if (!vaultEntry.vaultInstanceId) {
-            vaultEntry.vaultInstanceId = vault.getVaultInstanceId();
+          const opened = await openSecondaryVault(manager, vaultEntry);
+          if (opened?.identityRecorded) {
             identityMigrationNeeded = true;
           }
-          vault.setVaultId(vaultEntry.id);
-          wireVaultConflict(manager, vault);
-          manager.vaults.set(vaultEntry.id, vault);
         } catch (error) {
           manager._activationFailures.set(
             vaultEntry.id,
@@ -101,10 +82,6 @@ const finishUnlock = async (manager: VaultManagerHost): Promise<void> => {
             `Failed to auto-unlock vault "${vaultEntry.name}":`,
             error.message
           );
-        } finally {
-          if (keyBuffer) {
-            keyBuffer.fill(0);
-          }
         }
       })
   );

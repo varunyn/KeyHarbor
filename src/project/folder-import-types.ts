@@ -49,18 +49,10 @@ export interface FolderImportBridge {
   importFolderDiscover: (
     folder: File
   ) => Promise<BridgeResult<{ discovery: FolderDiscovery }>>;
-  importFolderStageChoice: (
-    target: EnvironmentTarget,
-    choiceId: string
-  ) => Promise<BridgeResult>;
   importFolderScan: (
     target: EnvironmentTarget,
     folder?: File
   ) => Promise<BridgeResult<{ scan: FolderScanSummary }>>;
-  importFolderStage: (
-    target: EnvironmentTarget,
-    folder: File
-  ) => Promise<BridgeResult>;
   importFolderResume: (
     target: EnvironmentTarget
   ) => Promise<BridgeResult<{ scan: FolderScanSummary }>>;

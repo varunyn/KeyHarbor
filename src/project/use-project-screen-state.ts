@@ -1,4 +1,4 @@
-import { useCallback, useReducer } from "react";
+import { useCallback, useEffect, useReducer } from "react";
 
 import type { EnvironmentSummary, SecretHistory } from "./bridge";
 import {
@@ -7,6 +7,9 @@ import {
 } from "./project-screen-reducer";
 import type { Modal, SecretDraft } from "./project-screen-reducer";
 import type { ProjectView } from "./project-sidebar";
+
+// Every UI reveal hides itself after 30 seconds.
+const REVEAL_MS = 30_000;
 
 export const useProjectScreenState = (initialOverlayMode?: boolean) => {
   const [state, dispatch] = useReducer(
@@ -47,10 +50,6 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
     dispatch({ open, type: "SET_INSPECTOR_OPEN" });
   }, []);
 
-  const setChecklistOpen = useCallback((open: boolean) => {
-    dispatch({ open, type: "SET_CHECKLIST_OPEN" });
-  }, []);
-
   const toggleChecklist = useCallback(() => {
     dispatch({ type: "TOGGLE_CHECKLIST" });
   }, []);
@@ -61,10 +60,6 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
 
   const setModal = useCallback((modal: Modal) => {
     dispatch({ modal, type: "SET_MODAL" });
-  }, []);
-
-  const openModal = useCallback((modal: Modal, actionKey?: string) => {
-    dispatch({ actionKey, modal, type: "OPEN_MODAL" });
   }, []);
 
   const closeModal = useCallback(() => {
@@ -81,10 +76,6 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
 
   const setSecretDraft = useCallback((draft: SecretDraft) => {
     dispatch({ draft, type: "SET_SECRET_DRAFT" });
-  }, []);
-
-  const updateSecretDraft = useCallback((patch: Partial<SecretDraft>) => {
-    dispatch({ patch, type: "UPDATE_SECRET_DRAFT" });
   }, []);
 
   const setFieldErrors = useCallback((errors: Record<string, string>) => {
@@ -118,12 +109,16 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
     dispatch({ loading, type: "SET_HISTORY_LOADING" });
   }, []);
 
-  const setHistoryShown = useCallback((shown: Record<number, boolean>) => {
+  const setHistoryShown = useCallback((shown: Record<number, number>) => {
     dispatch({ shown, type: "SET_HISTORY_SHOWN" });
   }, []);
 
   const toggleHistoryShown = useCallback((index: number) => {
-    dispatch({ index, type: "TOGGLE_HISTORY_SHOWN" });
+    dispatch({
+      expiresAt: Date.now() + REVEAL_MS,
+      index,
+      type: "TOGGLE_HISTORY_SHOWN",
+    });
   }, []);
 
   const setRestoreArmed = useCallback((armed: number | null) => {
@@ -141,20 +136,8 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
     []
   );
 
-  const tickReveal = useCallback(() => {
-    dispatch({ type: "TICK_REVEAL" });
-  }, []);
-
   const retireSensitiveState = useCallback(() => {
     dispatch({ type: "RETIRE_SENSITIVE_STATE" });
-  }, []);
-
-  const sessionLocked = useCallback(() => {
-    dispatch({ type: "SESSION_LOCKED" });
-  }, []);
-
-  const selectSecret = useCallback((key: string, openInspector?: boolean) => {
-    dispatch({ key, openInspector, type: "SELECT_SECRET" });
   }, []);
 
   const secretLoaded = useCallback(
@@ -164,29 +147,37 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
     []
   );
 
-  const closePanels = useCallback(() => {
-    dispatch({ type: "CLOSE_PANELS" });
-  }, []);
-
-  const resetFilters = useCallback(() => {
-    dispatch({ type: "RESET_FILTERS" });
-  }, []);
+  const revealKey = state.reveal?.key;
+  useEffect(() => {
+    if (!revealKey) {
+      return;
+    }
+    const timer = window.setInterval(
+      () => dispatch({ type: "TICK_REVEAL" }),
+      1000
+    );
+    return () => window.clearInterval(timer);
+  }, [revealKey]);
+  const historyRevealCount = Object.keys(state.historyShown).length;
+  useEffect(() => {
+    if (!historyRevealCount) {
+      return;
+    }
+    const timer = window.setInterval(
+      () => dispatch({ now: Date.now(), type: "EXPIRE_HISTORY_SHOWN" }),
+      250
+    );
+    return () => window.clearInterval(timer);
+  }, [historyRevealCount]);
 
   return {
     ...state,
     clearRestoreArmed,
     closeModal,
-    closePanels,
-    dispatch,
-    openModal,
-    resetFilters,
     retireSensitiveState,
     secretLoaded,
-    selectSecret,
-    sessionLocked,
     setActionBusy,
     setActionKey,
-    setChecklistOpen,
     setDuplicateEnvironmentId,
     setDuplicateEnvironments,
     setDuplicateTarget,
@@ -208,10 +199,7 @@ export const useProjectScreenState = (initialOverlayMode?: boolean) => {
     setSecretDraft,
     setSelected,
     setView,
-    state,
-    tickReveal,
     toggleChecklist,
     toggleHistoryShown,
-    updateSecretDraft,
   };
 };

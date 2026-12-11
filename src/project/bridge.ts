@@ -163,10 +163,6 @@ export type ProjectBackupMode = "backup";
 
 export interface ProjectBridge {
   secrets: FolderImportBridge & {
-    get: (
-      target: EnvironmentTarget,
-      key: string
-    ) => Promise<DataResult<SecretRecord>>;
     getAll: (
       target: EnvironmentTarget
     ) => Promise<DataResult<Record<string, SecretRecord>>>;
@@ -184,11 +180,6 @@ export interface ProjectBridge {
       value: string,
       expiresAt?: string | null,
       meta?: SecretMetadata
-    ) => Promise<BridgeResult>;
-    rename: (
-      target: EnvironmentTarget,
-      fromKey: string,
-      toKey: string
     ) => Promise<BridgeResult>;
     delete: (target: EnvironmentTarget, key: string) => Promise<BridgeResult>;
     export: (
@@ -449,9 +440,6 @@ export type KeyHarborBridge = ProjectBridge & {
     verifyPassword: (password: string) => Promise<BridgeResult>;
     delete: () => Promise<BridgeResult>;
     exists: () => Promise<boolean>;
-    lock: () => Promise<
-      BridgeResult<{ state: VaultSessionState; outcome?: string }>
-    >;
   };
   settings: SettingsBridge;
   touchId: {

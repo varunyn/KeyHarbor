@@ -13,8 +13,12 @@ import { Input } from "../renderer/ui/input";
 import { ProjectName } from "../renderer/ui/project-name";
 import { cn } from "../renderer/ui/utils";
 
-const t = (key: string, vars?: Record<string, string | number>) =>
-  i18n.t(`dashboard.folderImport.${key}`, vars);
+/** Translates keys under `dashboard.folderImport` for the folder import flow. */
+export const folderImportText = (
+  key: string,
+  vars?: Record<string, string | number>
+) => i18n.t(`dashboard.folderImport.${key}`, vars);
+const t = folderImportText;
 
 export const FolderProjectChoices = ({
   folders,

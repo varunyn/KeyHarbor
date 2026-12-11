@@ -1,8 +1,8 @@
 import { i18n } from "../renderer/i18n";
 import { Button } from "../renderer/ui/button";
+import { ModalCloseButton } from "../renderer/ui/modal-dialog";
 import { PasswordInput } from "../renderer/ui/password-input";
 import { Icon, ModalFrame, ModalTitle } from "./components";
-import { DialogCloseButton } from "./dialog-close-button";
 
 const t = (key: string, vars?: Record<string, unknown>) => i18n.t(key, vars);
 
@@ -57,7 +57,7 @@ export const RawExportDialog = ({
       )}
     </div>
     <div className="border-border flex justify-end gap-2 border-t pt-3">
-      <DialogCloseButton onClose={closeModal} />
+      <ModalCloseButton onClose={closeModal} />
       <Button
         variant="destructive"
         type="button"

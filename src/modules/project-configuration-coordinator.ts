@@ -7,9 +7,11 @@ import type {
   ConfigHandleInput,
   ConfigTargetInput,
   ConfigurationFailure,
-  ReviewTarget as ReviewTargetType,
 } from "./project-configuration-types";
-import type { ReviewSession } from "./review-contracts";
+import type {
+  ReviewSession,
+  ReviewTarget as ReviewTargetType,
+} from "./review-contracts";
 
 // Class and type-only namespace intentionally share the exported name.
 // eslint-disable-next-line no-redeclare

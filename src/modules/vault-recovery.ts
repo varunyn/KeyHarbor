@@ -5,8 +5,10 @@ import path from "node:path";
 import {
   cloneVaultData,
   copyJsonData,
+  fingerprintFile,
   isObjectRecord,
   isSafeInteger,
+  isString,
   sha256Hex,
 } from "./vault-helpers";
 import { VAULT_FORMAT_VERSION } from "./vault-normalization";
@@ -51,26 +53,15 @@ export interface VaultRecoveryHost {
   seal: () => void;
 }
 
-export const fingerprintPath = (filePath: string): string => {
-  try {
-    return sha256Hex(fs.readFileSync(filePath));
-  } catch (error) {
-    // SAFETY: Catch error is checked as an object record for ENOENT code before returning fallback.
-    const err = error as VaultBoundaryValue;
-    if (isObjectRecord(err) && err.code === "ENOENT") {
-      return "missing";
-    }
-    return "unreadable";
-  }
-};
+const SHA256_HEX = /^[a-f0-9]{64}$/u;
 
 export const assertLegacyInputsUnchanged = (vault: VaultRecoveryHost): void => {
   const expected = vault.data?.legacySourceFingerprint;
   if (!expected) {
     return;
   }
-  const actualVault = fingerprintPath(vault.legacyVaultPath);
-  const actualSalt = fingerprintPath(vault.legacySaltPath);
+  const actualVault = fingerprintFile(vault.legacyVaultPath);
+  const actualSalt = fingerprintFile(vault.legacySaltPath);
   if (actualVault !== expected.vault || actualSalt !== expected.salt) {
     const error = new Error(
       "Legacy Vault files changed after Environment migration; resolve legacy divergence before continuing"
@@ -311,7 +302,8 @@ export const createRecoverySnapshot = (
     vaultPath: vault.vaultPath,
     sessionData: copyJsonData(vault.data),
     baseline: copyJsonData(vault._syncBaseline),
-    diskFingerprint: vault._currentDiskFingerprint(),
+    // The fingerprint the session last synced with, so a restore can detect later disk changes.
+    diskFingerprint: vault._diskContentHash ?? vault._currentDiskFingerprint(),
     currentRevision: vault.currentRevision ?? 0,
     persistedRevision: vault.persistedRevision ?? 0,
   };
@@ -332,10 +324,21 @@ export const loadRecoverySnapshot = (
     error.code = "VAULT_RECOVERY_IDENTITY_MISMATCH";
     throw error;
   }
+  const previousKey = vault.key;
   vault.key = Buffer.from(key);
+  // The Vault now owns a fresh copy; its replaced key buffer is no longer used.
+  if (Buffer.isBuffer(previousKey)) {
+    previousKey.fill(0);
+  }
   try {
-    const { baseline, currentRevision, persistedRevision, sessionData } =
-      snapshot;
+    const {
+      baseline,
+      currentRevision,
+      diskFingerprint,
+      persistedRevision,
+      sessionData,
+      vaultPath,
+    } = snapshot;
     // SAFETY: Raw sessionData payload from recovery snapshot is verified by getNormalizedCopyWhileLocked.
     const incoming = vault._getNormalizedCopyWhileLocked(
       sessionData as VaultBoundaryValue
@@ -377,7 +380,17 @@ export const loadRecoverySnapshot = (
       : 0;
     vault.persistedRevision = safePersistedRevision;
     vault.sessionRevision += 1;
-    vault._diskContentHash = null;
+    // While the Vault file exists, bind to the disk state the snapshot was taken against so a
+    // save replaces that exact file or reconciles later changes. A missing file is recreated
+    // with a create-only write.
+    vault._diskContentHash =
+      !legacySnapshot &&
+      vaultPath === vault.vaultPath &&
+      isString(diskFingerprint) &&
+      SHA256_HEX.test(diskFingerprint) &&
+      vault._currentDiskFingerprint() !== "missing"
+        ? diskFingerprint
+        : null;
     vault.isLocked = false;
   } catch (error) {
     vault.seal();
@@ -406,8 +419,8 @@ export const approveRecoveredLegacySource = async (
       "Cannot resolve legacy recovery while versioned Vault files exist"
     );
   }
-  const legacyVault = fingerprintPath(vault.legacyVaultPath);
-  const legacySalt = fingerprintPath(vault.legacySaltPath);
+  const legacyVault = fingerprintFile(vault.legacyVaultPath);
+  const legacySalt = fingerprintFile(vault.legacySaltPath);
   if (legacyVault !== captured.vault || legacySalt !== captured.salt) {
     const error = new Error(
       "Legacy recovery inputs changed while recovery was pending"

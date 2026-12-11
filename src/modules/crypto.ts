@@ -1,5 +1,8 @@
 import crypto = require("node:crypto");
 
+const IV_LENGTH = 16;
+const AUTH_TAG_LENGTH = 16;
+
 // Preserve the exported constructor and static method API used by consumers.
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class, unicorn/no-static-only-class
 class CryptoUtil {
@@ -17,8 +20,10 @@ class CryptoUtil {
   }
 
   static encrypt(data: string, key: Buffer): Buffer {
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const iv = crypto.randomBytes(IV_LENGTH);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv, {
+      authTagLength: AUTH_TAG_LENGTH,
+    });
 
     let encrypted = cipher.update(data, "utf-8");
     encrypted = Buffer.concat([encrypted, cipher.final()]);
@@ -29,11 +34,20 @@ class CryptoUtil {
   }
 
   static decrypt(encryptedData: Buffer, key: Buffer): string {
-    const iv = encryptedData.slice(0, 16);
-    const authTag = encryptedData.slice(16, 32);
-    const ciphertext = encryptedData.slice(32);
+    if (encryptedData.length < IV_LENGTH + AUTH_TAG_LENGTH) {
+      throw new Error("Encrypted data is too short");
+    }
+    const iv = encryptedData.subarray(0, IV_LENGTH);
+    const authTag = encryptedData.subarray(
+      IV_LENGTH,
+      IV_LENGTH + AUTH_TAG_LENGTH
+    );
+    const ciphertext = encryptedData.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
 
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    // Pin the tag length so a truncated tag can never authenticate.
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv, {
+      authTagLength: AUTH_TAG_LENGTH,
+    });
     decipher.setAuthTag(authTag);
 
     let decrypted = decipher.update(ciphertext);
@@ -63,14 +77,6 @@ class CryptoUtil {
     const visible = value.slice(0, Math.max(0, visibleChars));
     const masked = "*".repeat(value.length - visibleChars);
     return visible + masked;
-  }
-
-  static generateRandomString(length = 16): string {
-    return crypto
-      .randomBytes(length)
-      .toString("base64")
-      .replaceAll(/[^a-zA-Z0-9]/gu, "")
-      .slice(0, length);
   }
 }
 

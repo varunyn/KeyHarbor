@@ -4,27 +4,19 @@ import {
   isTextInput,
   validTarget,
 } from "./environment-review-input";
+import {
+  createReviewWindowAdmission,
+  failure,
+  safeFailure,
+  selectReviewFile,
+} from "./review-ipc";
 
-const failure = (code: string, error: string) => ({
-  code,
-  error,
-  success: false,
-});
-
-const safeFailure = (result) => {
-  if (
-    result &&
-    result.success === false &&
-    typeof result.code === "string" &&
-    typeof result.error === "string"
-  ) {
-    return result;
-  }
-  return failure(
+const targetUnavailable = (result) =>
+  safeFailure(
+    result,
     "IMPORT_TARGET_UNAVAILABLE",
     "The selected Project is unavailable."
   );
-};
 
 const registerEnvImportIpc = ({
   ipcMain,
@@ -42,37 +34,12 @@ const registerEnvImportIpc = ({
     throw new TypeError("Import IPC dependencies are required");
   }
 
-  const attachedContents = new WeakSet();
-  const attachWindowCleanup = () => {
-    const window = getWindow();
-    if (!window || window.isDestroyed?.()) {
-      return;
-    }
-    const contents = window.webContents;
-    if (contents && !attachedContents.has(contents)) {
-      attachedContents.add(contents);
-      contents.on(
-        "did-start-navigation",
-        (_event, _url, _inPlace, isMainFrame) => {
-          if (isMainFrame) {
-            coordinator.clear({ preserveFolderHandoff: true });
-          }
-        }
-      );
-      contents.on("render-process-gone", () => coordinator.clear());
-      window.once?.("closed", () => coordinator.clear());
-    }
-  };
-
-  const admitted = (event) => {
-    attachWindowCleanup();
-    const window = getWindow();
-    return Boolean(
-      window &&
-      !window.isDestroyed?.() &&
-      event?.sender?.id === window.webContents?.id
-    );
-  };
+  const admission = createReviewWindowAdmission(
+    getWindow,
+    () => coordinator.clear({ preserveFolderHandoff: true }),
+    () => coordinator.clear()
+  );
+  const { admitted, attachWindowCleanup } = admission;
 
   ipcMain.handle("secrets:importFolderDiscover", (event, directory) => {
     if (
@@ -87,21 +54,6 @@ const registerEnvImportIpc = ({
     }
     return coordinator.discoverFolder(directory);
   });
-  ipcMain.handle(
-    "secrets:importFolderStageChoice",
-    (event, target, choiceId) => {
-      if (
-        !admitted(event) ||
-        event.senderFrame !== getWindow()?.webContents.mainFrame ||
-        !validTarget(target) ||
-        !isStringValue(choiceId)
-      ) {
-        return failure("IMPORT_INVALID_INPUT", "Choose a project folder.");
-      }
-      return coordinator.stageFolderChoice(target, choiceId);
-    }
-  );
-
   ipcMain.handle("secrets:importFolderStageChoices", (event, selections) => {
     if (
       !admitted(event) ||
@@ -122,20 +74,6 @@ const registerEnvImportIpc = ({
     return coordinator.nextFolder(scanId);
   });
 
-  ipcMain.handle("secrets:importFolderStage", (event, target, directory) => {
-    if (
-      !admitted(event) ||
-      event.senderFrame !== getWindow()?.webContents.mainFrame ||
-      !validTarget(target) ||
-      typeof directory !== "string" ||
-      !directory ||
-      directory.length > 32_768 ||
-      directory.includes("\0")
-    ) {
-      return failure("IMPORT_INVALID_INPUT", "Choose a project folder.");
-    }
-    return coordinator.stageFolder(target, directory);
-  });
   ipcMain.handle("secrets:importFolderResume", (event, target) => {
     if (
       !admitted(event) ||
@@ -164,34 +102,29 @@ const registerEnvImportIpc = ({
 
     const captured = await coordinator.captureTarget(target);
     if (!captured?.success) {
-      return safeFailure(captured);
+      return targetUnavailable(captured);
     }
     try {
-      const properties = ["openFile"];
-      if (process.platform !== "linux") {
-        properties.push("showHiddenFiles");
-      }
-      const result = await dialog.showOpenDialog(getWindow(), {
-        buttonLabel: "Review",
-        message: "Choose a UTF-8 .env file to review before importing.",
-        properties,
-        title: "Choose a file to import",
-      });
-      if (
-        result?.canceled ||
-        !Array.isArray(result?.filePaths) ||
-        result.filePaths.length === 0
-      ) {
+      const selection = await selectReviewFile(
+        event,
+        admission,
+        getWindow,
+        dialog,
+        {
+          buttonLabel: "Review",
+          message: "Choose a UTF-8 .env file to review before importing.",
+          title: "Choose a file to import",
+        }
+      );
+      if (selection.status !== "selected") {
         await coordinator.discard(captured.binding);
-        return { cancelled: true, success: false };
-      }
-      if (!admitted(event)) {
-        await coordinator.discard(captured.binding);
-        return failure("IMPORT_PREVIEW_INVALID", "Import was closed.");
+        return selection.status === "cancelled"
+          ? { cancelled: true, success: false }
+          : failure("IMPORT_PREVIEW_INVALID", "Import was closed.");
       }
       return coordinator.preview(
         target,
-        { filePath: result.filePaths[0], source: "file" },
+        { filePath: selection.filePath, source: "file" },
         captured.binding
       );
     } catch {
@@ -224,7 +157,7 @@ const registerEnvImportIpc = ({
       }
       const captured = await coordinator.captureTarget(target);
       if (!captured.success) {
-        return safeFailure(captured);
+        return targetUnavailable(captured);
       }
       try {
         let directory = folderPath;

@@ -12,10 +12,10 @@ import { i18n } from "../renderer/i18n";
 import { Button } from "../renderer/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../renderer/ui/dialog";
 import { cn } from "../renderer/ui/utils";
-import { FolderProjectChoices } from "./folder-project-choices";
-
-const t = (key: string, vars?: Record<string, string | number>) =>
-  i18n.t(`dashboard.folderImport.${key}`, vars);
+import {
+  FolderProjectChoices,
+  folderImportText as t,
+} from "./folder-project-choices";
 
 export const HomeFolderImport = ({
   projects,

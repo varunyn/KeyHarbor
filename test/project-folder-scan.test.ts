@@ -108,3 +108,54 @@ test("folder scan marks partial discovery at the file budget", async (t) => {
   assert.equal(summary.limited, true);
   assert.equal(summary.files.length, 64);
 });
+
+test("folder scan keeps scanning in-depth folders after reaching the depth limit", async (t) => {
+  const root = await fixture(t);
+  const levelThree = path.join(root, "one", "two", "three");
+  const branches = ["alpha", "beta", "gamma"];
+  await Promise.all(
+    branches.map(async (branch) => {
+      await fs.mkdir(path.join(levelThree, branch, "too-deep"), {
+        recursive: true,
+      });
+      await fs.writeFile(
+        path.join(levelThree, branch, ".env"),
+        "TOKEN=in-depth"
+      );
+      await fs.writeFile(
+        path.join(levelThree, branch, "too-deep", ".env"),
+        "TOKEN=beyond-depth"
+      );
+    })
+  );
+  const { summary } = await scanProjectFolder(root);
+  assert.equal(summary.limited, true);
+  assert.deepEqual(
+    summary.files.map((file) => file.path),
+    branches.map((branch) => `one/two/three/${branch}/.env`)
+  );
+});
+
+test("folder scan accepts a symlinked root but still skips symlinks inside it", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("Directory symlinks require elevated rights on Windows");
+    return;
+  }
+  const parent = await fixture(t);
+  const real = path.join(parent, "workspace");
+  await fs.mkdir(real);
+  await fs.writeFile(path.join(real, ".env"), "TOKEN=linked-root");
+  await fs.symlink(path.join(real, ".env"), path.join(real, ".env.link"));
+  const linkedRoot = path.join(parent, "linked-workspace");
+  await fs.symlink(real, linkedRoot);
+  const { summary } = await scanProjectFolder(linkedRoot);
+  assert.deepEqual(
+    summary.files.map((file) => file.path),
+    [".env"]
+  );
+  assert.ok(
+    summary.warnings.some(
+      (warning) => warning.code === "symlink" && warning.path === ".env.link"
+    )
+  );
+});

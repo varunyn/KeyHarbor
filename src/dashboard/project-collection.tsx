@@ -68,7 +68,7 @@ export const ProjectCollection = ({
           {t("dashboard.notifications.failedToLoad")}
         </h2>
         <p className="text-muted-foreground max-w-sm text-xs">
-          {t("dashboard.emptyState.noResultsBody")}
+          {t("dashboard.emptyState.loadErrorBody")}
         </p>
         <Button
           variant="secondary"
@@ -76,7 +76,7 @@ export const ProjectCollection = ({
           className="dh-btn dh-btn-secondary mt-2"
           onClick={() => refresh()}
         >
-          {t("project.retry")}
+          {t("common.retry")}
         </Button>
       </div>
     );

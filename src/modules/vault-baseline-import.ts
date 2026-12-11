@@ -1,4 +1,5 @@
 import ProjectConfigurationBaseline = require("./project-configuration-baseline");
+import { SECRET_KEY_PATTERN } from "./secret-creation";
 import {
   cloneVaultData,
   copyJsonData,
@@ -212,9 +213,7 @@ export const applySecretImportBatchNow = (
   }
   const keys = changes.map((change) => change?.key);
   if (
-    keys.some(
-      (key) => !isString(key) || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(key)
-    ) ||
+    keys.some((key) => !isString(key) || !SECRET_KEY_PATTERN.test(key)) ||
     new Set(keys).size !== keys.length
   ) {
     throw new TypeError("Import batch contains an invalid key");

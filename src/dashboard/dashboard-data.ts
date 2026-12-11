@@ -1,4 +1,5 @@
 import type {
+  ActivityLog,
   BridgeResult,
   ProjectRecord,
   VaultListEntry,
@@ -9,10 +10,6 @@ export const isBridgeSuccess = <T extends object>(
   value: BridgeResult<T>
 ): value is Extract<BridgeResult<T>, { success: true }> => value.success;
 
-export const openProject = (name: string) => {
-  window.location.href = `project.html?name=${encodeURIComponent(name)}`;
-};
-
 export const selectActiveVault = (
   vaults: VaultListEntry[],
   activeVaultId: string | null
@@ -22,36 +19,34 @@ export const selectActiveVault = (
   vaults[0] ??
   null;
 
+/** Legacy access messages: `<action> - Project: <name>, [Environment: <env>, ]Key: <keys>`. */
+const LEGACY_ACCESS_PROJECT =
+  / - Project: (?<project>.*?), (?:Environment|Key): /u;
+
+const accessedProject = (log: ActivityLog) =>
+  log.target?.projectName ??
+  LEGACY_ACCESS_PROJECT.exec(log.message)?.groups?.project;
+
 export const collectAccessTimes = (
   nextProjects: ProjectRecord[],
-  logResult: BridgeResult<{
-    data: { timestamp: string; category: string; message: string }[];
-  }>
+  logResult: BridgeResult<{ data: ActivityLog[] }>
 ) => {
   // SAFETY: This null-prototype map starts empty; only finite timestamps are assigned below.
   const nextAccess: AccessTimes = Object.create(null) as AccessTimes;
-  if (
-    isBridgeSuccess<{
-      data: { timestamp: string; category: string; message: string }[];
-    }>(logResult)
-  ) {
-    for (const log of logResult.data) {
-      if (log.category !== "access") {
-        continue;
-      }
-      const timestamp = Date.parse(log.timestamp);
-      if (!Number.isFinite(timestamp)) {
-        continue;
-      }
-      for (const project of nextProjects) {
-        const previousAccess = nextAccess[project.name];
-        if (
-          log.message.includes(`Project: ${project.name}`) &&
-          (previousAccess === undefined || timestamp > previousAccess)
-        ) {
-          nextAccess[project.name] = timestamp;
-        }
-      }
+  if (!isBridgeSuccess<{ data: ActivityLog[] }>(logResult)) {
+    return nextAccess;
+  }
+  const names = new Set(nextProjects.map((project) => project.name));
+  for (const log of logResult.data) {
+    const name = log.category === "access" ? accessedProject(log) : undefined;
+    const timestamp = Date.parse(log.timestamp);
+    if (
+      name !== undefined &&
+      names.has(name) &&
+      Number.isFinite(timestamp) &&
+      (nextAccess[name] === undefined || timestamp > nextAccess[name])
+    ) {
+      nextAccess[name] = timestamp;
     }
   }
   return nextAccess;

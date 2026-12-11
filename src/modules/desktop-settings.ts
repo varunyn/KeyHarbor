@@ -4,7 +4,12 @@ import path from "node:path";
 import type { AppSettings, AppTheme, BridgeResult } from "../project/bridge";
 import { normalizeCloseBehavior } from "./window-close-controller";
 
-type StoredSettings = Omit<AppSettings, "__loadStatus" | "__repairs">;
+/** Main-process settings, including state the renderer never edits. */
+export type DesktopSettings = AppSettings & {
+  /** Set when the user removes the CLI so launches stop reinstalling it. */
+  cliUninstalledByUser: boolean;
+};
+type StoredSettings = Omit<DesktopSettings, "__loadStatus" | "__repairs">;
 
 interface NormalizedSettings {
   normalized: StoredSettings;
@@ -17,6 +22,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
     timeout: 30,
   },
   checkForUpdates: true,
+  cliUninstalledByUser: false,
   closeBehavior: "ask",
   locale: "system",
   screenCaptureProtection: true,
@@ -92,6 +98,10 @@ export const normalizeSettings = (
     checkForUpdates: coerceBoolean(
       safeSettings.checkForUpdates,
       DEFAULT_SETTINGS.checkForUpdates
+    ),
+    cliUninstalledByUser: coerceBoolean(
+      safeSettings.cliUninstalledByUser,
+      DEFAULT_SETTINGS.cliUninstalledByUser
     ),
     closeBehavior: normalizeCloseBehavior(safeSettings.closeBehavior),
     locale: coerceString(safeSettings.locale, DEFAULT_SETTINGS.locale),
@@ -182,7 +192,7 @@ export const createSettingsStore = (directory: string) => {
     }
   };
 
-  const loadSettings = (): AppSettings => {
+  const loadSettings = (): DesktopSettings => {
     try {
       if (fs.existsSync(settingsFile)) {
         const data = fs.readFileSync(settingsFile, "utf-8");

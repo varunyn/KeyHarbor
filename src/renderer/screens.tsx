@@ -7,8 +7,10 @@ import React, {
   useState,
 } from "react";
 
+import { VAULT_PASSWORD_MIN_LENGTH } from "../modules/vault-password-policy";
 import type { AppSettings, TouchIdStatus } from "../project/bridge";
 import { runWithCleanup } from "./async-operation";
+import { AutoLockTimeoutRow } from "./auto-lock-timeout-row";
 import { notificationManager } from "./notifications";
 import { useRendererTranslation } from "./providers";
 import { SettingsPage, SettingsRow, SettingsSection } from "./settings-layout";
@@ -26,6 +28,7 @@ import { Switch } from "./ui/switch";
 import { cn } from "./ui/utils";
 import { UpdateSettingsRow } from "./update-settings-row";
 import { useTouchId } from "./use-touch-id";
+import { useVaultSession } from "./use-vault-session";
 
 const resultError = (
   result: {
@@ -33,56 +36,6 @@ const resultError = (
   },
   fallback: string
 ) => result.error || fallback;
-const Modal = ({
-  id,
-  titleId,
-  title,
-  onClose,
-  children,
-  footer,
-  initialFocusId,
-}: {
-  id?: string;
-  titleId?: string;
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-  footer?: React.ReactNode;
-  initialFocusId?: string;
-}) => (
-  <ModalDialog
-    id={id}
-    titleId={titleId}
-    title={title}
-    onClose={onClose}
-    footer={footer}
-    initialFocusId={initialFocusId}
-    bodyClassName="lk-form-dialog-body"
-  >
-    {children}
-  </ModalDialog>
-);
-const SettingsToggle = ({
-  label,
-  checked,
-  onChange,
-  disabled = false,
-  id = "",
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled?: boolean;
-  id?: string;
-}) => (
-  <Switch
-    id={id}
-    aria-label={label}
-    checked={checked}
-    disabled={disabled}
-    onCheckedChange={onChange}
-  />
-);
 
 export const SettingsScreen = () => {
   const { t } = useRendererTranslation();
@@ -115,9 +68,6 @@ export const SettingsScreen = () => {
   const writeQueue = useRef<Promise<void>>(Promise.resolve());
   const writeId = useRef(0);
   const sessionEpoch = useRef(0);
-  const sessionTransition = useRef(-1);
-  const sessionTarget = useRef<string | null>(null);
-  const sessionSeen = useRef(false);
   const modalEpoch = useRef(0);
   const modalBusyRef = useRef(false);
   const clearDrafts = useCallback(() => {
@@ -129,6 +79,14 @@ export const SettingsScreen = () => {
     setPasswordOpen(false);
     setDeleteOpen(false);
   }, []);
+  useVaultSession({
+    onChange: ({ snapshot, vaultChanged }) => {
+      if (snapshot.state !== "active" || vaultChanged) {
+        sessionEpoch.current += 1;
+        clearDrafts();
+      }
+    },
+  });
   useEffect(() => {
     alive.current = true;
     let live = true;
@@ -140,39 +98,7 @@ export const SettingsScreen = () => {
       modalEpoch.current += 1;
       modalBusyRef.current = false;
     };
-    const off = window.keyharbor.vault.onSessionStateChanged((snapshot) => {
-      if (snapshot.transitionId < sessionTransition.current) {
-        return;
-      }
-      sessionTransition.current = snapshot.transitionId;
-      const changedVault =
-        sessionSeen.current && snapshot.activeVaultId !== sessionTarget.current;
-      sessionSeen.current = true;
-      if (snapshot.state !== "active" || changedVault) {
-        sessionEpoch.current += 1;
-        clearDrafts();
-      }
-      sessionTarget.current = snapshot.activeVaultId || null;
-    });
-    const onPagehide = () => retire();
-    window.addEventListener("pagehide", onPagehide);
-    (async () => {
-      try {
-        const snapshot = await window.keyharbor.vault.sessionSnapshot();
-        if (!live || snapshot.transitionId < sessionTransition.current) {
-          return;
-        }
-        sessionTransition.current = snapshot.transitionId;
-        sessionTarget.current = snapshot.activeVaultId || null;
-        sessionSeen.current = true;
-        if (snapshot.state !== "active") {
-          sessionEpoch.current += 1;
-          clearDrafts();
-        }
-      } catch {
-        // Session notifications remain authoritative when the snapshot is unavailable.
-      }
-    })();
+    window.addEventListener("pagehide", retire);
     (async () => {
       const operation = sessionEpoch.current;
       try {
@@ -199,16 +125,10 @@ export const SettingsScreen = () => {
       }
     })();
     return () => {
-      live = false;
-      alive.current = false;
-      sessionEpoch.current += 1;
-      writeId.current += 1;
-      modalEpoch.current += 1;
-      modalBusyRef.current = false;
-      off();
-      window.removeEventListener("pagehide", onPagehide);
+      retire();
+      window.removeEventListener("pagehide", retire);
     };
-  }, [clearDrafts, setTouch, t]);
+  }, [setTouch, t]);
   const persist = useCallback(
     (next: AppSettings) => {
       setSettings(next);
@@ -301,7 +221,7 @@ export const SettingsScreen = () => {
         t("settings.changePasswordModal.mismatch")
       );
     }
-    if (next.length < 12) {
+    if (next.length < VAULT_PASSWORD_MIN_LENGTH) {
       return notificationManager.error(t("setup.requirements.length"));
     }
     modalBusyRef.current = true;
@@ -379,7 +299,9 @@ export const SettingsScreen = () => {
       if (result.success) {
         clearDrafts();
       } else {
-        notificationManager.error(result.error || "Failed to delete vault");
+        notificationManager.error(
+          result.error || t("settings.deleteVaultModal.failed")
+        );
         modalBusyRef.current = false;
         setModalBusy(false);
       }
@@ -390,7 +312,9 @@ export const SettingsScreen = () => {
         operation === modalEpoch.current
       ) {
         notificationManager.error(
-          error instanceof Error ? error.message : "Failed to delete vault"
+          error instanceof Error
+            ? error.message
+            : t("settings.deleteVaultModal.failed")
         );
       }
       if (operation === modalEpoch.current) {
@@ -439,12 +363,11 @@ export const SettingsScreen = () => {
               label: "label-show-statistics",
             }}
           >
-            <SettingsToggle
-              label={t("settings.showStatistics")}
-              checked={settings.showStatistics}
-              onChange={(value) => patch("showStatistics", value)}
-              disabled={false}
+            <Switch
               id="show-statistics-toggle"
+              aria-label={t("settings.showStatistics")}
+              checked={settings.showStatistics}
+              onCheckedChange={(value) => patch("showStatistics", value)}
             />
           </SettingsRow>
         </SettingsSection>
@@ -488,46 +411,18 @@ export const SettingsScreen = () => {
             description={t("settings.autoLockDesc")}
             ids={{ description: "desc-auto-lock", label: "label-auto-lock" }}
           >
-            <SettingsToggle
-              label={t("settings.autoLock")}
-              checked={settings.autoLock.enabled}
-              onChange={(value) => setAuto("enabled", value)}
-              disabled={false}
+            <Switch
               id="auto-lock-toggle"
+              aria-label={t("settings.autoLock")}
+              checked={settings.autoLock.enabled}
+              onCheckedChange={(value) => setAuto("enabled", value)}
             />
           </SettingsRow>
           {settings.autoLock.enabled && (
-            <div
-              className="border-border/60 flex flex-wrap items-center justify-between gap-4 border-b py-5 last:border-b-0"
-              id="auto-lock-timeout-item"
-            >
-              <div className="flex flex-col gap-0.5">
-                <span
-                  className="text-foreground text-sm font-medium"
-                  id="label-auto-lock-timeout"
-                >
-                  {t("settings.autoLockTimeout")}
-                </span>
-              </div>
-              <Input
-                id="auto-lock-timeout-input"
-                aria-labelledby="label-auto-lock-timeout"
-                type="number"
-                className="h-8 w-24 text-[13px]"
-                min={1}
-                max={1440}
-                value={settings.autoLock.timeout}
-                onChange={(e) =>
-                  setAuto(
-                    "timeout",
-                    Math.max(
-                      1,
-                      Math.min(1440, Math.trunc(Number(e.target.value)) || 30)
-                    )
-                  )
-                }
-              />
-            </div>
+            <AutoLockTimeoutRow
+              value={settings.autoLock.timeout}
+              onCommit={(minutes) => setAuto("timeout", minutes)}
+            />
           )}
           <SettingsRow
             label={t("settings.screenCaptureProtection")}
@@ -537,12 +432,13 @@ export const SettingsScreen = () => {
               label: "label-screen-capture",
             }}
           >
-            <SettingsToggle
-              label={t("settings.screenCaptureProtection")}
-              checked={settings.screenCaptureProtection}
-              onChange={(value) => patch("screenCaptureProtection", value)}
-              disabled={false}
+            <Switch
               id="screen-capture-toggle"
+              aria-label={t("settings.screenCaptureProtection")}
+              checked={settings.screenCaptureProtection}
+              onCheckedChange={(value) =>
+                patch("screenCaptureProtection", value)
+              }
             />
           </SettingsRow>
         </SettingsSection>
@@ -557,14 +453,14 @@ export const SettingsScreen = () => {
               row: "touch-id-setting-item",
             }}
           >
-            <SettingsToggle
-              label={t("settings.touchIdUnlock")}
+            <Switch
+              id="touch-id-toggle"
+              aria-label={t("settings.touchIdUnlock")}
               checked={touch.enabled}
-              onChange={(value) => {
+              disabled={touchBusy}
+              onCheckedChange={(value) => {
                 void changeTouch(value);
               }}
-              disabled={touchBusy}
-              id="touch-id-toggle"
             />
           </SettingsRow>
           <SettingsRow
@@ -616,10 +512,12 @@ export const SettingsScreen = () => {
         </SettingsSection>
       </div>
       {passwordOpen && (
-        <Modal
+        <ModalDialog
           id="change-password-modal"
           title={t("settings.changePasswordModal.title")}
           initialFocusId="change-password-current"
+          bodyClassName="lk-form-dialog-body"
+          closeDisabled={modalBusy}
           onClose={clearDrafts}
           footer=<div className="lk-form-dialog-footer">
             <Button
@@ -690,13 +588,15 @@ export const SettingsScreen = () => {
               }
             />
           </div>
-        </Modal>
+        </ModalDialog>
       )}
       {deleteOpen && (
-        <Modal
+        <ModalDialog
           id="delete-vault-modal"
           title={t("settings.deleteVaultModal.title")}
           initialFocusId="delete-vault-cancel"
+          bodyClassName="lk-form-dialog-body"
+          closeDisabled={modalBusy}
           onClose={clearDrafts}
           footer=<div className="lk-form-dialog-footer">
             <Button
@@ -741,7 +641,7 @@ export const SettingsScreen = () => {
               onChange={(e) => setDeleteText(e.target.value)}
             />
           </div>
-        </Modal>
+        </ModalDialog>
       )}
     </SettingsPage>
   );
@@ -930,7 +830,7 @@ export const SetupScreen = () => {
   const messageTimer = useRef<number | null>(null);
   const checks = useMemo(
     () => [
-      password.length >= 12,
+      password.length >= VAULT_PASSWORD_MIN_LENGTH,
       /[A-Z]/u.test(password),
       /[a-z]/u.test(password),
       /[0-9]/u.test(password),
@@ -939,7 +839,7 @@ export const SetupScreen = () => {
     [password]
   );
   const score = checks.filter(Boolean).length;
-  const valid = score >= 4 && password.length > 0 && password === confirm;
+  const valid = checks[0] && score >= 4 && password === confirm;
   const announce = (text: string, kind: "error" | "success") => {
     setMessage({ kind, text });
     if (messageTimer.current) {
@@ -1193,10 +1093,12 @@ export const SetupScreen = () => {
         </div>
       </div>
       {cliModal && (
-        <Modal
+        <ModalDialog
           id="cli-install-modal"
           titleId="cli-modal-title"
           title={t("setup.cliModal.title")}
+          bodyClassName="lk-form-dialog-body"
+          closeDisabled={installing}
           onClose={go}
           footer=<div className="lk-form-dialog-footer">
             <Button
@@ -1244,7 +1146,7 @@ export const SetupScreen = () => {
               <li id="cli-feature3">{t("setup.cliModal.feature3")}</li>
             </ul>
           </div>
-        </Modal>
+        </ModalDialog>
       )}
     </main>
   );

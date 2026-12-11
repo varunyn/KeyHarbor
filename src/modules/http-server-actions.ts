@@ -1,5 +1,17 @@
 import type HttpServer = require("./http-server");
-import { staleTargetError } from "./http-server-approval";
+import {
+  httpApprovalRequest,
+  httpAssertFreshTarget,
+  httpCaptureTarget,
+  httpLogCompletedRead,
+  httpLogTarget,
+  httpReadSecret,
+  httpReadSecrets,
+  httpRequestBatchApproval,
+  httpThrowIfAborted,
+  httpVaultIdentity,
+  staleTargetError,
+} from "./http-server-approval";
 import type {
   ActionData,
   HttpActionResponse,
@@ -21,15 +33,15 @@ const projectExists = (vault: HttpVault, projectName: string): boolean => {
 };
 
 export const httpActionListProjects = (
+  _bridge: HttpServer,
   _safeData: ActionData,
-  vault: HttpVault,
-  _signal: AbortSignal | null
+  vault: HttpVault
 ): HttpActionResponse => ({ data: vault.getProjects(), success: true });
 
 export const httpActionListEnvironments = (
+  _bridge: HttpServer,
   safeData: ActionData,
-  vault: HttpVault,
-  _signal: AbortSignal | null
+  vault: HttpVault
 ): HttpActionResponse => {
   const { projectName } = safeData;
   if (
@@ -53,22 +65,23 @@ export const httpActionListSecretKeys = async (
   vault: HttpVault,
   signal: AbortSignal | null
 ): Promise<HttpActionResponse> => {
-  const captured = bridge._captureTarget(vault, safeData);
-  const secrets = bridge._readSecrets(vault, captured);
+  const captured = httpCaptureTarget(bridge, vault, safeData);
+  const secrets = httpReadSecrets(vault, captured);
   const keys = Object.keys(secrets);
   if (keys.length === 0) {
     return { data: [], success: true };
   }
-  const approvalResult = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, keys, "read"),
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, keys, "read"),
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
-  bridge._assertFreshTarget(vault, captured, secrets);
-  bridge._logCompletedRead(captured, keys);
+  httpThrowIfAborted(signal);
+  httpAssertFreshTarget(vault, captured, secrets);
+  httpLogCompletedRead(bridge, captured, keys);
   return { data: keys, success: true };
 };
 
@@ -78,26 +91,27 @@ export const httpActionGetAllSecrets = async (
   vault: HttpVault,
   signal: AbortSignal | null
 ): Promise<HttpActionResponse> => {
-  const captured = bridge._captureTarget(vault, safeData);
-  const secrets = bridge._readSecrets(vault, captured);
+  const captured = httpCaptureTarget(bridge, vault, safeData);
+  const secrets = httpReadSecrets(vault, captured);
   const keys = Object.keys(secrets);
   if (keys.length === 0) {
     return { data: {}, success: true };
   }
-  const approvalResult = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, keys, "read"),
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, keys, "read"),
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
+  httpThrowIfAborted(signal);
   // The pre-approval snapshot is only released when it still
   // matches the target exactly; a changed Environment is stale.
-  bridge._assertFreshTarget(vault, captured, secrets);
-  bridge._logCompletedRead(captured, keys);
+  httpAssertFreshTarget(vault, captured, secrets);
+  httpLogCompletedRead(bridge, captured, keys);
   return {
-    data: bridge._readSecrets(vault, captured),
+    data: httpReadSecrets(vault, captured),
     success: true,
   };
 };
@@ -112,22 +126,19 @@ export const httpActionGetBatchSecrets = async (
   const keys = rawKeys.filter(
     (entry): entry is string => typeof entry === "string" && entry.length > 0
   );
-  const captured = bridge._captureTarget(vault, safeData);
-  const approvedSnapshot = bridge._readSecrets(vault, captured);
-  const before: Record<string, unknown> = Object.create(null);
-  for (const key of keys) {
-    before[key] = approvedSnapshot[key] ?? null;
-  }
-  const approvalResult = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, keys, "read"),
+  const captured = httpCaptureTarget(bridge, vault, safeData);
+  const approvedSnapshot = httpReadSecrets(vault, captured);
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, keys, "read"),
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
-  bridge._assertFreshTarget(vault, captured, approvedSnapshot);
-  bridge._logCompletedRead(captured, keys);
+  httpThrowIfAborted(signal);
+  httpAssertFreshTarget(vault, captured, approvedSnapshot);
+  httpLogCompletedRead(bridge, captured, keys);
   const secrets: Record<string, unknown> = Object.create(null);
   for (const key of keys) {
     const current = approvedSnapshot[key] ?? null;
@@ -145,22 +156,23 @@ export const httpActionGetSecret = async (
   signal: AbortSignal | null
 ): Promise<HttpActionResponse> => {
   const key = typeof safeData.key === "string" ? safeData.key : "";
-  const captured = bridge._captureTarget(vault, safeData);
-  const before = bridge._readSecret(vault, captured, key);
-  const approvalResult = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, [key], "read"),
+  const captured = httpCaptureTarget(bridge, vault, safeData);
+  const before = httpReadSecret(vault, captured, key);
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, [key], "read"),
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
-  bridge._assertFreshTarget(vault, captured);
-  const value = bridge._readSecret(vault, captured, key);
+  httpThrowIfAborted(signal);
+  httpAssertFreshTarget(vault, captured);
+  const value = httpReadSecret(vault, captured, key);
   if (JSON.stringify(value) !== JSON.stringify(before)) {
     throw staleTargetError();
   }
-  bridge._logCompletedRead(captured, [key]);
+  httpLogCompletedRead(bridge, captured, [key]);
   return { data: value, success: true };
 };
 
@@ -177,30 +189,28 @@ export const httpActionCreateSecret = async (
       success: false,
     };
   }
-  const captured = bridge._captureTarget(vault, data);
-  const existed = Object.hasOwn(bridge._readSecrets(vault, captured), key);
-  const decision = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, [key], "createSecret"),
+  const captured = httpCaptureTarget(bridge, vault, data);
+  const existed = Object.hasOwn(httpReadSecrets(vault, captured), key);
+  const decision = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, [key], "createSecret"),
     signal
   );
   if (!decision.approved) {
-    return {
-      error: `Access denied: ${decision.reason || "User denied"}`,
-      success: false,
-    };
+    return deniedApproval(decision.reason);
   }
   if (!isSecretCreationValue(decision.secretValue)) {
     return { error: "Enter a secret value in KeyHarbor", success: false };
   }
-  bridge._throwIfAborted(signal);
-  bridge._assertFreshTarget(vault, captured);
+  httpThrowIfAborted(signal);
+  httpAssertFreshTarget(vault, captured);
   if (existed) {
     return {
       error: "A secret with this key already exists in the target Environment",
       success: false,
     };
   }
-  if (Object.hasOwn(bridge._readSecrets(vault, captured), key)) {
+  if (Object.hasOwn(httpReadSecrets(vault, captured), key)) {
     throw staleTargetError();
   }
   vault.setSecret(captured.target, key, decision.secretValue);
@@ -210,7 +220,7 @@ export const httpActionCreateSecret = async (
     captured.identity.projectName,
     [key],
     {
-      ...bridge._logTarget(captured),
+      ...httpLogTarget(captured),
       outcome: "approved",
     }
   );
@@ -223,31 +233,39 @@ export const httpActionSetSecret = async (
   vault: HttpVault,
   signal: AbortSignal | null
 ): Promise<HttpActionResponse> => {
-  const key = typeof safeData.key === "string" ? safeData.key : "";
-  const captured = bridge._captureTarget(vault, safeData);
-  const before = bridge._readSecrets(vault, captured)[key] ?? null;
-  const approvalResult = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, [key], "write"),
+  const { key, value } = safeData;
+  // Reject malformed writes before any approval prompt is shown.
+  if (typeof key !== "string" || !key.trim() || typeof value !== "string") {
+    return {
+      error: "key must be a non-empty string and value must be a string",
+      success: false,
+    };
+  }
+  const captured = httpCaptureTarget(bridge, vault, safeData);
+  const before = httpReadSecrets(vault, captured)[key] ?? null;
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, [key], "write"),
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
-  bridge._assertFreshTarget(vault, captured);
+  httpThrowIfAborted(signal);
+  httpAssertFreshTarget(vault, captured);
   if (
-    JSON.stringify(bridge._readSecrets(vault, captured)[key] ?? null) !==
+    JSON.stringify(httpReadSecrets(vault, captured)[key] ?? null) !==
     JSON.stringify(before)
   ) {
     throw staleTargetError();
   }
-  vault.setSecret(captured.target, key, safeData.value);
+  vault.setSecret(captured.target, key, value);
   await vault.saveNow();
   bridge.logger?.logAccess?.(
     "Secret written",
     captured.identity.projectName,
     [key],
-    { ...bridge._logTarget(captured), outcome: "approved" }
+    { ...httpLogTarget(captured), outcome: "approved" }
   );
   return { success: true };
 };
@@ -268,29 +286,22 @@ export const httpActionCreateProject = async (
     return { data: { created: false }, success: true };
   }
   // Project creation is a grouping operation and is never Environment-scoped.
-  const vaultId = vault.getVaultId?.() || null;
-  const vaultName =
-    bridge.vaultManager
-      ?.getVaultList?.()
-      .find((entry: { id: string; name: string }) => entry.id === vaultId)
-      ?.name || (vaultId === "system" || vaultId === null ? "System" : "Vault");
-  const approvalResult = await bridge.requestBatchApproval(
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
     {
       action: "write",
       environmentId: null,
       environmentName: null,
       keys: [],
       projectName,
-      vaultId,
-      vaultInstanceId: vault.getVaultInstanceId?.() || null,
-      vaultName,
+      ...httpVaultIdentity(bridge, vault),
     },
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
+  httpThrowIfAborted(signal);
   try {
     vault.createProject(projectName);
     await vault.saveNow();
@@ -337,23 +348,24 @@ export const httpActionSetBatchSecrets = async (
     };
   }
   const keys = entries.map(([key]) => key);
-  const captured = bridge._captureTarget(vault, safeData);
-  const approvedSnapshot = bridge._readSecrets(vault, captured);
+  const captured = httpCaptureTarget(bridge, vault, safeData);
+  const approvedSnapshot = httpReadSecrets(vault, captured);
   const before: Record<string, unknown> = Object.fromEntries(
     keys.map((key) => [key, approvedSnapshot[key] ?? null])
   );
-  const approvalResult = await bridge.requestBatchApproval(
-    bridge._approvalRequest(captured, keys, "write"),
+  const approvalResult = await httpRequestBatchApproval(
+    bridge,
+    httpApprovalRequest(captured, keys, "write"),
     signal
   );
   if (!approvalResult.approved) {
     return deniedApproval(approvalResult.reason);
   }
-  bridge._throwIfAborted(signal);
-  bridge._assertFreshTarget(vault, captured);
+  httpThrowIfAborted(signal);
+  httpAssertFreshTarget(vault, captured);
   for (const key of keys) {
     if (
-      JSON.stringify(bridge._readSecrets(vault, captured)[key] ?? null) !==
+      JSON.stringify(httpReadSecrets(vault, captured)[key] ?? null) !==
       JSON.stringify(before[key])
     ) {
       throw staleTargetError();
@@ -367,7 +379,7 @@ export const httpActionSetBatchSecrets = async (
     "Secrets written",
     captured.identity.projectName,
     keys,
-    { ...bridge._logTarget(captured), outcome: "approved" }
+    { ...httpLogTarget(captured), outcome: "approved" }
   );
   return { data: { count: entries.length }, success: true };
 };

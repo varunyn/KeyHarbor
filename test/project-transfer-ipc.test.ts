@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { registerProjectTransferIpc } from "../src/modules/project-transfer-ipc";
+import envTextParser = require("../src/modules/env-text-parser");
+import {
+  registerProjectTransferIpc,
+  writeExportFile,
+} from "../src/modules/project-transfer-ipc";
 import VaultManager = require("../src/modules/vault-manager");
 import VaultRecoveryStore = require("../src/modules/vault-recovery-store");
 import VaultSession = require("../src/modules/vault-session");
@@ -162,4 +166,57 @@ test("Project transfer IPC handles export and backup with validation and save di
   assert.equal(backupResult.path, backupExportPath);
   assert.ok(fs.existsSync(backupExportPath));
   assert.ok(fs.statSync(backupExportPath).size > 0);
+});
+
+test("raw exports use Vault Secret keys that the .env parser imports unchanged", async () => {
+  const values = {
+    "1PASSWORD": "starts-with-digit",
+    "my-token": 'quote " and backslash \\ and # hash',
+    "stripe.key": "line one\nline two\r\nline three",
+  };
+  const target = await session.withActiveSession(({ activeVault }) => {
+    activeVault.createProject("round-trip");
+    const created = activeVault.resolveEnvironmentTarget({
+      projectName: "round-trip",
+    });
+    for (const [key, value] of Object.entries(values)) {
+      activeVault.setSecret(created, key, value);
+    }
+    return created;
+  });
+  const exportPath = path.join(directory, "round-trip.env");
+  saveDialogResult = { canceled: false, filePath: exportPath };
+  const result = await invoke<{ success: boolean }>(
+    "secrets:export",
+    target,
+    "raw",
+    { password }
+  );
+  assert.equal(result.success, true);
+  const parsed = envTextParser.parseEnvironmentText(
+    fs.readFileSync(exportPath, "utf-8")
+  );
+  assert.deepEqual(parsed.diagnostics, []);
+  assert.deepEqual(
+    Object.fromEntries(
+      parsed.assignments.map(({ key, value }) => [key, value])
+    ),
+    values
+  );
+});
+
+test("export files are owner-only, including files that already existed", (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX permissions are not available on Windows");
+    return;
+  }
+  const created = path.join(directory, "new-export.env");
+  writeExportFile(created, "A=1");
+  assert.equal(fs.statSync(created).mode % 0o1000, 0o600);
+  const existing = path.join(directory, "existing-export.env");
+  fs.writeFileSync(existing, "old", { mode: 0o644 });
+  fs.chmodSync(existing, 0o644);
+  writeExportFile(existing, "B=2");
+  assert.equal(fs.statSync(existing).mode % 0o1000, 0o600);
+  assert.equal(fs.readFileSync(existing, "utf-8"), "B=2");
 });

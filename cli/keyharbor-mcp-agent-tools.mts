@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
 import {
@@ -7,6 +7,7 @@ import {
   getAgentRequestPathname,
   requestThroughAgentProxy,
 } from "./agent-proxy-client.js";
+import { isRecord } from "./is-record.js";
 import {
   optionalEnvironment,
   optionalVault,
@@ -17,8 +18,28 @@ import {
 } from "./keyharbor-mcp-protocol.mjs";
 import type { ToolCall } from "./keyharbor-mcp-protocol.mjs";
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+/** Runs one session action and returns its object result or a fixed error. */
+const sessionAction = async (
+  client: ToolCall,
+  action: string,
+  data: Record<string, unknown>,
+  failure: string
+): Promise<CallToolResult> => {
+  try {
+    const response = await client(action, data);
+    if (!isRecord(response) || response.success !== true) {
+      return toolError(failure);
+    }
+    if (response.data === null || response.data === undefined) {
+      return toolResult({});
+    }
+    return isRecord(response.data)
+      ? toolResult(response.data)
+      : toolError(failure);
+  } catch {
+    return toolError(failure);
+  }
+};
 
 export const registerAgentTools = (server: McpServer, client: ToolCall) => {
   server.registerTool(
@@ -48,29 +69,13 @@ export const registerAgentTools = (server: McpServer, client: ToolCall) => {
       }),
       title: "Create an approved agent session",
     },
-    async (input) => {
-      try {
-        const response = await client("createAgentSession", { ...input });
-        if (!isRecord(response) || response.success !== true) {
-          return toolError(
-            "KeyHarbor could not create an approved agent session."
-          );
-        }
-        if (response.data === null || response.data === undefined) {
-          return toolResult({});
-        }
-        if (!isRecord(response.data)) {
-          return toolError(
-            "KeyHarbor could not create an approved agent session."
-          );
-        }
-        return toolResult(response.data);
-      } catch {
-        return toolError(
-          "KeyHarbor could not create an approved agent session."
-        );
-      }
-    }
+    (input) =>
+      sessionAction(
+        client,
+        "createAgentSession",
+        { ...input },
+        "KeyHarbor could not create an approved agent session."
+      )
   );
 
   server.registerTool(
@@ -86,23 +91,13 @@ export const registerAgentTools = (server: McpServer, client: ToolCall) => {
       inputSchema: z.object({ sessionId: z.string().min(1) }),
       title: "Close an agent session",
     },
-    async ({ sessionId }) => {
-      try {
-        const response = await client("closeAgentSession", { sessionId });
-        if (!isRecord(response) || response.success !== true) {
-          return toolError("KeyHarbor could not close the agent session.");
-        }
-        if (response.data === null || response.data === undefined) {
-          return toolResult({});
-        }
-        if (!isRecord(response.data)) {
-          return toolError("KeyHarbor could not close the agent session.");
-        }
-        return toolResult(response.data);
-      } catch {
-        return toolError("KeyHarbor could not close the agent session.");
-      }
-    }
+    ({ sessionId }) =>
+      sessionAction(
+        client,
+        "closeAgentSession",
+        { sessionId },
+        "KeyHarbor could not close the agent session."
+      )
   );
 
   server.registerTool(

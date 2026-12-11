@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { FolderScanSummary, ReviewTarget } from "./bridge";
 import type { ConfigDraft, ImportRow, ImportReveal } from "./components";
@@ -33,6 +33,22 @@ export const useImportReviewState = () => {
   const pending = useRef(false);
   const epoch = useRef(0);
   const revealEpoch = useRef(0);
+  const revealCount = Object.keys(reveals).length;
+  // Each revealed import value hides again once its 30-second window ends.
+  useEffect(() => {
+    if (!revealCount) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setReveals((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([, item]) => item.expiresAt > now)
+        )
+      );
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [revealCount]);
 
   return {
     busy,
