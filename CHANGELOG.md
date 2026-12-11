@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.1](https://github.com/varunyn/KeyHarbor/compare/v2.4.0...v2.4.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* focus the approval dialog instead of the Approve button ([6a40c08](https://github.com/varunyn/KeyHarbor/commit/6a40c0899eb1605dd360c7a562e3d1a345b1956b))
+* make master password changes atomic and Vault saves durable ([bfc667c](https://github.com/varunyn/KeyHarbor/commit/bfc667cadb8bcdcf12d8c2b461f63832b2d0ff2c))
+* resolve code review findings across vault, transports, CLI and UI ([66a50b7](https://github.com/varunyn/KeyHarbor/commit/66a50b7f1cd34958577f99bba20ce580a5a81e03))
+* translate Vault password-length and reserved-name errors ([3665c9f](https://github.com/varunyn/KeyHarbor/commit/3665c9f3467bd68351fc524fb64918fefe5bf455))
+
 ## [2.4.0](https://github.com/varunyn/KeyHarbor/compare/v2.3.0...v2.4.0) (2026-12-09)
 
 
