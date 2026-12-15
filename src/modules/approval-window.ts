@@ -135,8 +135,10 @@ export const showDesktopApproval = (
         frame: false,
         height: isAgentRequest ? 650 : standardHeight,
         icon: path.join(__dirname, "..", "assets", "icon.png"),
-        modal: true,
-        parent: mainWindow ?? undefined,
+        // macOS never gives keyboard focus to a modal child of a hidden main
+        // window, so a secret-entry prompt stays independent and takes focus.
+        modal: !isSecretCreation,
+        parent: isSecretCreation ? undefined : (mainWindow ?? undefined),
         resizable: false,
         webPreferences: {
           contextIsolation: true,
@@ -252,6 +254,11 @@ export const showDesktopApproval = (
           vaultName: request.vaultName,
         };
         approvalWindow.webContents.send("approval:data", approvalData);
+        if (isSecretCreation) {
+          // The user is in another app; without focus the first paste lands there.
+          approvalWindow.focus();
+          approvalWindow.webContents.focus();
+        }
         dismissNotification = notifyApproval(
           approvalWindow,
           i18n?.t("approval.notificationTitle") ?? "KeyHarbor approval needed",
