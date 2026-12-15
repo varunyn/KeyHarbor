@@ -15,7 +15,7 @@ export const LoadingSpinner = ({ label }: { label: string }) => (
 );
 
 const LoadingState = ({ label }: { label: string }) => (
-  <div className="text-muted-foreground flex flex-col items-center justify-center gap-3 p-12 text-center text-xs">
+  <div className="text-muted-foreground animate-delayed-in flex flex-col items-center justify-center gap-3 p-12 text-center text-xs">
     <LoadingSpinner label={label} />
     <p>{label}</p>
   </div>
@@ -112,3 +112,13 @@ export const ProjectState = ({
     </div>
   );
 };
+
+/**
+ * The table keeps its header while a Project or Environment loads, so switching
+ * Projects does not shift the page. With no Environment there is no table.
+ */
+export const tableLoadState = (
+  hasTarget: boolean,
+  environmentState: "loading" | "ready" | "error",
+  loadState: "loading" | "ready" | "error"
+) => (hasTarget || environmentState === "loading" ? loadState : "ready");

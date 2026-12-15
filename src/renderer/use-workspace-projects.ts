@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { ProjectRecord } from "../project/bridge";
+import { readSnapshotProjects, saveSnapshotProjects } from "./sidebar-snapshot";
 
 export interface WorkspaceProjects {
   projects: readonly ProjectRecord[];
@@ -26,13 +27,11 @@ export const orderSidebarProjects = ({
 
 /**
  * Pages that already hold Project data pass it in so the sidebar never shows a
- * stale list; other pages read it once and again when restored from history.
+ * stale list; other pages read it themselves and again when restored from
+ * history. Until either arrives, the sidebar draws the names it showed last.
  */
 export const useWorkspaceProjects = (provided?: WorkspaceProjects) => {
-  const [loaded, setLoaded] = useState<WorkspaceProjects>({
-    favorites: [],
-    projects: [],
-  });
+  const [loaded, setLoaded] = useState<readonly string[]>(readSnapshotProjects);
   const external = Boolean(provided);
   useEffect(() => {
     if (external) {
@@ -48,10 +47,14 @@ export const useWorkspaceProjects = (provided?: WorkspaceProjects) => {
         if (!live) {
           return;
         }
-        setLoaded({
-          favorites: favoriteResult.success ? favoriteResult.data.projects : [],
-          projects: projectResult.success ? projectResult.data : [],
-        });
+        setLoaded(
+          orderSidebarProjects({
+            favorites: favoriteResult.success
+              ? favoriteResult.data.projects
+              : [],
+            projects: projectResult.success ? projectResult.data : [],
+          })
+        );
       } catch {
         // The sidebar keeps its navigation when Project metadata is unavailable.
       }
@@ -68,6 +71,10 @@ export const useWorkspaceProjects = (provided?: WorkspaceProjects) => {
       window.removeEventListener("pageshow", onPageShow);
     };
   }, [external]);
-  const source = provided ?? loaded;
-  return useMemo(() => orderSidebarProjects(source), [source]);
+  const names = useMemo(
+    () => (provided ? orderSidebarProjects(provided) : loaded),
+    [provided, loaded]
+  );
+  useEffect(() => saveSnapshotProjects(names), [names]);
+  return names;
 };

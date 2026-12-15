@@ -1207,17 +1207,6 @@ input:focus {
   color: var(--accent);
 }
 
-.dropdown-item-context-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  opacity: 0;
-}
-
-.dropdown-item:hover .dropdown-item-context-btn {
-  opacity: 1;
-}
-
 .filter-select {
   padding-left: 6px;
   min-width: 100px;

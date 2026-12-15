@@ -9,12 +9,9 @@ import React, {
 
 import { runWithCleanup } from "../renderer/async-operation";
 import { i18n } from "../renderer/i18n";
-import { mountRenderer } from "../renderer/mount";
 import { notificationManager } from "../renderer/notifications";
-import {
-  RendererProviders,
-  useRendererTranslation,
-} from "../renderer/providers";
+import { useRendererTranslation } from "../renderer/providers";
+import { readSnapshotVaultName } from "../renderer/sidebar-snapshot";
 import { cn } from "../renderer/ui/utils";
 import {
   closeNarrowSidebar,
@@ -47,9 +44,10 @@ import { EnvironmentControls } from "./environment-controls";
 import { useEnvironmentLifetime } from "./environment-lifetime";
 import { environmentUsageFor } from "./environment-usage";
 import { ProjectHeader, ProjectSummary } from "./project-header";
+import { mountProjectView } from "./project-navigation";
 import type { Modal } from "./project-screen-reducer";
 import { ProjectSidebar } from "./project-sidebar";
-import { ProjectState } from "./project-state";
+import { ProjectState, tableLoadState } from "./project-state";
 import { ProjectActions, ProjectToolbar } from "./project-toolbar";
 import { ProjectTopbar } from "./project-topbar";
 import { RawExportDialog } from "./raw-export-dialog";
@@ -331,7 +329,7 @@ const ProjectApp = () => {
     null
   );
   const [secrets, setSecrets] = useState<Record<string, SecretRecord>>({});
-  const [vaultName, setVaultName] = useState("");
+  const [vaultName, setVaultName] = useState(readSnapshotVaultName);
   const [vaultInstanceId, setVaultInstanceId] = useState<string | null>(null);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -2654,7 +2652,11 @@ const ProjectApp = () => {
             selected={selected}
             favorites={favorites}
             menu={menu}
-            loadState={loadState}
+            loadState={tableLoadState(
+              Boolean(target),
+              environmentState,
+              loadState
+            )}
             emptyMessage={
               <ProjectState
                 environmentState={environmentState}
@@ -2727,16 +2729,11 @@ const ProjectApp = () => {
           onMenuOpenChange={(open) => setMenu(open ? "inspector" : null)}
           onAction={handleInspectorAction}
           onClose={() => setInspectorOpen(false)}
-          onCopy={() => {
-            if (selected) {
-              void copySecret(selected);
-            }
+          onCopy={(key) => {
+            void copySecret(key);
           }}
-          onReveal={() => {
-            if (selected) {
-              startReveal(selected);
-            }
-          }}
+          onReveal={startReveal}
+          loading={loadState === "loading"}
         />
         <button
           type="button"
@@ -2946,12 +2943,4 @@ const ProjectApp = () => {
   );
 };
 
-const mount = document.querySelector<HTMLElement>("#project-root");
-if (mount) {
-  mountRenderer(
-    mount,
-    <RendererProviders>
-      <ProjectApp />
-    </RendererProviders>
-  );
-}
+mountProjectView(ProjectApp);

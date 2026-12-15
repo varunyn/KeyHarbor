@@ -23,6 +23,7 @@ export const SidebarLink = ({
   selected,
   icon,
   className,
+  onNavigate,
 }: {
   open: boolean;
   href: string;
@@ -31,6 +32,8 @@ export const SidebarLink = ({
   selected: boolean;
   icon: ReactNode;
   className?: string;
+  /** Handles a plain click in place of a page load; modified clicks still navigate. */
+  onNavigate?: () => void;
 }) => (
   <a
     href={href}
@@ -41,6 +44,12 @@ export const SidebarLink = ({
     onClick={(event) => {
       if (event.currentTarget.href === window.location.href) {
         event.preventDefault();
+      } else if (
+        onNavigate &&
+        !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      ) {
+        event.preventDefault();
+        onNavigate();
       }
     }}
   >

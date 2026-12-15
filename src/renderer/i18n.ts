@@ -1,3 +1,5 @@
+import { readBootTranslations, saveBootTranslations } from "./boot-cache";
+
 type Translations = Record<string, unknown>;
 type Listener = () => void;
 class RendererI18n {
@@ -29,6 +31,7 @@ class RendererI18n {
         return false;
       }
       this.apply(data);
+      saveBootTranslations(data);
       this.initialized = true;
       if (generation === this.generation) {
         this.bindLocaleChanges();
@@ -65,6 +68,16 @@ class RendererI18n {
     document.documentElement.lang = this.locale;
     for (const listener of this.listeners) {
       listener();
+    }
+  }
+  /**
+   * Starts from the translations the previous page loaded so the first frame
+   * is never untranslated; init() still fetches and applies fresh ones.
+   */
+  restoreCached() {
+    const cached = readBootTranslations();
+    if (cached) {
+      this.apply(cached);
     }
   }
   t(key: string, vars: Record<string, unknown> = {}): string {
@@ -104,3 +117,4 @@ class RendererI18n {
   }
 }
 export const i18n = new RendererI18n();
+i18n.restoreCached();

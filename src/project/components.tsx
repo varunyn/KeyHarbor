@@ -96,14 +96,14 @@ export const SecretTable = ({
   const showRows = loadState === "ready" && entries.length > 0;
   return (
     <div
-      className="secrets-table-wrap mt-2 min-h-[120px] w-full flex-1 overflow-y-auto px-6 pb-4"
+      className="secrets-table-wrap mt-2 min-h-[120px] w-full flex-1 [scrollbar-gutter:stable] overflow-y-auto px-6 pb-4"
       id="tableWrap"
     >
       <table
-        className="secrets-table text-foreground w-full border-collapse text-[13px]"
+        className="secrets-table text-foreground w-full table-fixed border-collapse text-[13px]"
         id="secretsTable"
         aria-label={t("project.a11y.tableLabel")}
-        style={{ display: showRows ? "" : "none" }}
+        style={{ display: showRows || loadState === "loading" ? "" : "none" }}
       >
         <thead className="bg-background/95 border-border sticky top-0 z-10 border-b text-xs backdrop-blur-xs">
           <tr>
@@ -115,25 +115,25 @@ export const SecretTable = ({
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
+              className="text-muted-foreground w-[150px] px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.value")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
+              className="text-muted-foreground w-[136px] px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.status")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
+              className="text-muted-foreground w-[120px] px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.updated")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-right font-medium"
+              className="text-muted-foreground w-[88px] px-3 py-2.5 text-right font-medium"
             >
               <span className="sr-only">{t("project.table.actions")}</span>
             </th>
@@ -168,8 +168,8 @@ export const SecretTable = ({
                   }
                 }}
                 className={cn(
-                  "group hover:bg-secondary/40 focus:bg-secondary/40 cursor-pointer transition-colors focus:outline-hidden",
-                  isSelected && "bg-primary/10 hover:bg-primary/15"
+                  "group aria-selected:bg-primary/10 cursor-pointer focus:outline-hidden",
+                  "not-aria-selected:hover:bg-secondary/40 not-aria-selected:focus-visible:bg-secondary/60"
                 )}
               >
                 <td className="px-3 py-3">
@@ -191,7 +191,7 @@ export const SecretTable = ({
                         </span>
                       </div>
                       {(entry.description || entry.tags?.length) && (
-                        <div className="text-muted-foreground mt-0.5 flex items-center gap-2 truncate text-xs">
+                        <div className="text-muted-foreground mt-0.5 flex items-center gap-2 overflow-hidden text-xs *:shrink-0 [&>span:first-child]:min-w-0 [&>span:first-child]:shrink [&>span:first-child]:truncate">
                           {entry.description && (
                             <span>{entry.description}</span>
                           )}

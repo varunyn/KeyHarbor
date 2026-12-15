@@ -240,9 +240,16 @@ interface InspectorPanelProps {
   onMenuOpenChange: (open: boolean) => void;
   onAction: (action: InspectorAction) => void;
   onClose: () => void;
-  onCopy: () => void;
-  onReveal: () => void;
+  onCopy: (key: string) => void;
+  onReveal: (key: string) => void;
+  /** While the first secrets load, keep the panel's space so the page does not reflow. */
+  loading: boolean;
 }
+
+const panelClass = cn(
+  nativeWindowStyles.inspector,
+  "border-border bg-card/40 flex h-full w-[360px] shrink-0 flex-col border-l"
+);
 
 export const InspectorPanel = ({
   selected,
@@ -259,111 +266,121 @@ export const InspectorPanel = ({
   onClose,
   onCopy,
   onReveal,
-}: InspectorPanelProps) => (
-  <aside
-    className={cn(
-      nativeWindowStyles.inspector,
-      "border-border bg-card/40 secrets-inspector flex h-full w-[360px] shrink-0 flex-col border-l",
-      inspectorClassFor(inspectorOpen, selected)
-    )}
-    id="inspector"
-    aria-label={t("project.a11y.inspectorLabel")}
-  >
-    <div className="border-border/40 inspector-head flex items-center gap-3 border-b p-4">
-      <span
-        className="bg-secondary text-muted-foreground type-icon flex size-8 shrink-0 items-center justify-center rounded-lg"
-        id="inspectorIcon"
-      >
-        <Icon
-          name={
-            activeEntry && deriveType(selected || "") === "secret"
-              ? "lock"
-              : "file-text"
-          }
-        />
-      </span>
-      <div className="inspector-title min-w-0 flex-1">
-        <h2
-          id="inspectorName"
-          className="text-foreground truncate font-mono text-sm font-semibold"
+  loading,
+}: InspectorPanelProps) =>
+  loading && !selected ? (
+    <aside
+      aria-hidden="true"
+      className={cn(panelClass, "max-[1100px]:hidden")}
+    />
+  ) : (
+    <aside
+      className={cn(
+        panelClass,
+        "secrets-inspector",
+        inspectorClassFor(inspectorOpen, selected)
+      )}
+      id="inspector"
+      aria-label={t("project.a11y.inspectorLabel")}
+    >
+      <div className="border-border/40 inspector-head flex items-center gap-3 border-b p-4">
+        <span
+          className="bg-secondary text-muted-foreground type-icon flex size-8 shrink-0 items-center justify-center rounded-lg"
+          id="inspectorIcon"
         >
-          {selected || "–"}
-        </h2>
-        <p id="inspectorSub" className="text-muted-foreground truncate text-xs">
-          {activeEntry
-            ? `${t(deriveType(selected || "") === "secret" ? "project.inspector.secretIn" : "project.inspector.configIn")} · ${relative(activeEntry.updatedAt)}`
-            : t("project.inspector.noSelection")}
-        </p>
-      </div>
-      <ActionMenu
-        open={menu === "inspector"}
-        onOpenChange={onMenuOpenChange}
-        items={[
-          {
-            label: t("project.inspector.rotateSecret"),
-            onSelect: () => onAction("rotate"),
-          },
-          {
-            label: t("project.viewHistory"),
-            onSelect: () => onAction("history"),
-          },
-          {
-            label: t("project.inspector.duplicateToProject"),
-            onSelect: () => onAction("duplicate"),
-          },
-          { separator: true },
-          {
-            destructive: true,
-            label: t("project.deleteSecret"),
-            onSelect: () => onAction("delete"),
-          },
-        ]}
-      >
+          <Icon
+            name={
+              activeEntry && deriveType(selected || "") === "secret"
+                ? "lock"
+                : "file-text"
+            }
+          />
+        </span>
+        <div className="inspector-title min-w-0 flex-1">
+          <h2
+            id="inspectorName"
+            className="text-foreground truncate font-mono text-sm font-semibold"
+          >
+            {selected || "–"}
+          </h2>
+          <p
+            id="inspectorSub"
+            className="text-muted-foreground truncate text-xs"
+          >
+            {activeEntry
+              ? `${t(deriveType(selected || "") === "secret" ? "project.inspector.secretIn" : "project.inspector.configIn")} · ${relative(activeEntry.updatedAt)}`
+              : t("project.inspector.noSelection")}
+          </p>
+        </div>
+        <ActionMenu
+          open={menu === "inspector"}
+          onOpenChange={onMenuOpenChange}
+          items={[
+            {
+              label: t("project.inspector.rotateSecret"),
+              onSelect: () => onAction("rotate"),
+            },
+            {
+              label: t("project.viewHistory"),
+              onSelect: () => onAction("history"),
+            },
+            {
+              label: t("project.inspector.duplicateToProject"),
+              onSelect: () => onAction("duplicate"),
+            },
+            { separator: true },
+            {
+              destructive: true,
+              label: t("project.deleteSecret"),
+              onSelect: () => onAction("delete"),
+            },
+          ]}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="button"
+            className="text-muted-foreground hover:text-foreground row-action size-7 rounded-md"
+            id="inspectorMenuBtn"
+            aria-expanded={menu === "inspector"}
+          >
+            <Icon name="ellipsis" className="size-3.5" />
+            <span className="sr-only">
+              {t("project.inspector.secretActions")}
+            </span>
+          </Button>
+        </ActionMenu>
         <Button
           variant="ghost"
           size="icon"
           type="button"
           className="text-muted-foreground hover:text-foreground row-action size-7 rounded-md"
-          id="inspectorMenuBtn"
-          aria-expanded={menu === "inspector"}
+          id="inspectorClose"
+          onClick={onClose}
         >
-          <Icon name="ellipsis" className="size-3.5" />
-          <span className="sr-only">
-            {t("project.inspector.secretActions")}
-          </span>
+          <Icon name="x" className="size-3.5" />
+          <span className="sr-only">{t("project.inspector.close")}</span>
         </Button>
-      </ActionMenu>
-      <Button
-        variant="ghost"
-        size="icon"
-        type="button"
-        className="text-muted-foreground hover:text-foreground row-action size-7 rounded-md"
-        id="inspectorClose"
-        onClick={onClose}
+      </div>
+      <div
+        className="inspector-body min-h-0 flex-1 overflow-y-auto p-4"
+        id="inspectorBody"
       >
-        <Icon name="x" className="size-3.5" />
-        <span className="sr-only">{t("project.inspector.close")}</span>
-      </Button>
-    </div>
-    <div
-      className="inspector-body min-h-0 flex-1 overflow-y-auto p-4"
-      id="inspectorBody"
-    >
-      {activeEntry && selected ? (
-        <Inspector
-          entry={activeEntry}
-          vaultName={vaultName}
-          history={historyKey === selected ? history : null}
-          usage={usage}
-          reveal={reveal?.key === selected ? reveal : null}
-          onCopy={onCopy}
-          onReveal={onReveal}
-        />
-      ) : (
-        <div className="text-muted-foreground inspector-empty flex h-full items-center justify-center text-xs italic">
-          {t("project.inspector.noSelection")}
-        </div>
-      )}
-    </div>
-  </aside>
-);
+        {activeEntry && selected ? (
+          <Inspector
+            entry={activeEntry}
+            vaultName={vaultName}
+            history={historyKey === selected ? history : null}
+            usage={usage}
+            reveal={reveal?.key === selected ? reveal : null}
+            onCopy={() => onCopy(selected)}
+            onReveal={() => onReveal(selected)}
+          />
+        ) : (
+          <div className="text-muted-foreground inspector-empty flex h-full items-center justify-center text-xs italic">
+            {t("project.inspector.noSelection")}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
