@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.5.0](https://github.com/varunyn/KeyHarbor/compare/v2.4.1...v2.5.0) (2026-12-15)
+
+
+### Features
+
+* native macOS styling and a redesigned workspace sidebar ([127811b](https://github.com/varunyn/KeyHarbor/commit/127811bc6ec8a8ce4336afbf06d705e539c60e47))
+
+
+### Bug Fixes
+
+* focus the secret entry prompt so the first paste reaches it ([c284b3e](https://github.com/varunyn/KeyHarbor/commit/c284b3e82ba72660448d47330ac0999506c3751c))
+* stop clearing clipboard text KeyHarbor did not copy ([fdbc8b4](https://github.com/varunyn/KeyHarbor/commit/fdbc8b47a2dc265a3ab6d453e6b6dc2fe45aeff7))
+
 ## [2.4.1](https://github.com/varunyn/KeyHarbor/compare/v2.4.0...v2.4.1) (2026-12-11)
 
 
