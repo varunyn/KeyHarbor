@@ -1,6 +1,6 @@
 import type React from "react";
 
-import type { VaultListEntry } from "../project/bridge";
+import type { ProjectRecord, VaultListEntry } from "../project/bridge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +17,7 @@ import {
   VaultSidebarEntry,
 } from "../renderer/ui/vault-sidebar-entry";
 import { WorkspaceSidebar } from "../renderer/ui/workspace-sidebar";
-import { formatAccessTime, Icon, t } from "./dashboard-display";
+import { Icon, t } from "./dashboard-display";
 import type { DialogForm, DialogKind } from "./dashboard-types";
 
 type VaultSwitcherProps = Pick<
@@ -216,88 +216,27 @@ interface DashboardSidebarProps {
   removeVault: (vault: VaultListEntry) => void;
   openCreateVault: (trigger?: HTMLElement | null) => void;
   openImportVault: (trigger?: HTMLElement | null) => void;
-  projectsCount: number;
+  projects: ProjectRecord[];
+  favorites: string[];
+  lock: () => Promise<void>;
   closeSidebar: () => void;
-  syncAt: number;
-  now: number;
   dialogStateRef: React.MutableRefObject<DialogKind>;
 }
 
 export const DashboardSidebar = ({
   sidebarOpen,
-  menu,
-  setMenu,
-  loadVaults,
-  activeVault,
-  vaults,
-  switchVault,
-  openDialog,
-  removeVault,
-  openCreateVault,
-  openImportVault,
-  projectsCount,
+  projects,
+  favorites,
+  lock,
   closeSidebar,
-  syncAt,
-  now,
-  dialogStateRef,
+  ...switcher
 }: DashboardSidebarProps) => (
   <WorkspaceSidebar
     activePage="projects"
     open={sidebarOpen}
     onClose={closeSidebar}
-    projectsCount={projectsCount}
-    vaultControl={
-      <VaultSwitcher
-        sidebarOpen={sidebarOpen}
-        menu={menu}
-        setMenu={setMenu}
-        loadVaults={loadVaults}
-        activeVault={activeVault}
-        vaults={vaults}
-        switchVault={switchVault}
-        openDialog={openDialog}
-        removeVault={removeVault}
-        openCreateVault={openCreateVault}
-        openImportVault={openImportVault}
-        dialogStateRef={dialogStateRef}
-      />
-    }
-  >
-    <div
-      className={cn(
-        "text-muted-foreground mt-auto flex items-center transition-colors",
-        sidebarOpen ? "gap-2.5 p-2 text-xs" : "size-8 justify-center p-0"
-      )}
-      title={`${t("dashboard.sidebar.unlocked")} — ${t(
-        "dashboard.sidebar.synced",
-        {
-          time: formatAccessTime(syncAt, now),
-        }
-      )}`}
-    >
-      <span
-        className="dash-sync-dot bg-success size-2 shrink-0 rounded-full"
-        aria-hidden="true"
-      />
-      {sidebarOpen ? (
-        <span className="truncate">
-          {t("dashboard.sidebar.unlocked")}
-          <small
-            id="syncLabel"
-            className="text-muted-foreground/80 block text-xs"
-          >
-            {t("dashboard.sidebar.synced", {
-              time: formatAccessTime(syncAt, now),
-            })}
-          </small>
-        </span>
-      ) : (
-        <span id="syncLabel" className="sr-only">
-          {t("dashboard.sidebar.synced", {
-            time: formatAccessTime(syncAt, now),
-          })}
-        </span>
-      )}
-    </div>
-  </WorkspaceSidebar>
+    onLock={lock}
+    projects={{ favorites, projects }}
+    vaultControl={<VaultSwitcher sidebarOpen={sidebarOpen} {...switcher} />}
+  />
 );

@@ -8,7 +8,9 @@
 @source "../logs";
 @source "../renderer/workspace-shell.tsx";
 @source "../renderer/reconciliation.tsx";
+@source "../renderer/lock-screen.tsx";
 @source "../renderer/screens.tsx";
+@source "../renderer/setup-screen.tsx";
 @source "../renderer/settings-layout.tsx";
 @source "../renderer/update-settings-row.tsx";
 @source "../renderer/window-chrome.tsx";
@@ -41,6 +43,11 @@
   --color-popover-foreground: var(--ui-foreground);
   --color-primary: var(--ui-primary);
   --color-primary-foreground: var(--ui-primary-foreground);
+  --color-primary-solid: var(--ui-primary-solid, var(--ui-primary));
+  --color-primary-solid-foreground: var(
+    --ui-primary-solid-foreground,
+    var(--ui-primary-foreground)
+  );
   --color-secondary: var(--ui-secondary);
   --color-secondary-foreground: var(--ui-foreground);
   --color-muted: var(--ui-secondary);

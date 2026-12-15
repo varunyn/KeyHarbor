@@ -1,5 +1,5 @@
 import type { EnvironmentSummary, SecretHistory } from "./bridge";
-import type { ProjectView } from "./project-sidebar";
+import type { ProjectView } from "./project-views";
 import type { SecretDraft } from "./secret-editor-dialog";
 
 export type { SecretDraft } from "./secret-editor-dialog";

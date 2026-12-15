@@ -1,17 +1,10 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useReducer,
-  useState,
-} from "react";
+import React, { createContext, useContext, useEffect, useReducer } from "react";
 import type { ReactNode } from "react";
 
 import type { AppTheme, ThemeChangePayload } from "../project/bridge";
 import { i18n } from "./i18n";
 import { NotificationViewport } from "./notifications";
 import { ReconciliationLayer } from "./reconciliation";
-import { WindowChrome } from "./window-chrome";
 
 const TranslationReady = createContext(0);
 const translate = (key: string, vars?: Record<string, unknown>) =>
@@ -39,8 +32,16 @@ const applyThemeToDocument = (
   document.body.classList.toggle("light", !isDark);
 };
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/iu;
+
 const applyWindowMaterial = (payload: ThemeChangePayload) => {
   const material = payload.macWindowMaterial;
+  const accent = payload.systemAccentColor;
+  if (accent && HEX_COLOR.test(accent)) {
+    document.body.style.setProperty("--ui-system-accent", accent);
+  } else {
+    document.body.style.removeProperty("--ui-system-accent");
+  }
   document.body.classList.toggle("mac-native-window", Boolean(material));
   document.body.dataset.windowMaterial = material ?? "none";
   document.body.classList.toggle("mac-opaque-window", material === "opaque");
@@ -53,8 +54,6 @@ const applyWindowMaterial = (payload: ThemeChangePayload) => {
 };
 
 export const RendererProviders = ({ children }: { children: ReactNode }) => {
-  const [material, setMaterial] =
-    useState<ThemeChangePayload["macWindowMaterial"]>(null);
   const [revision, bump] = useReducer((value: number) => value + 1, 0);
   useEffect(() => {
     let live = true;
@@ -76,7 +75,6 @@ export const RendererProviders = ({ children }: { children: ReactNode }) => {
       if (live) {
         applyThemeToDocument(payload.theme, payload.shouldUseDarkColors);
         applyWindowMaterial(payload);
-        setMaterial(payload.macWindowMaterial);
       }
     });
 
@@ -86,7 +84,6 @@ export const RendererProviders = ({ children }: { children: ReactNode }) => {
         if (live && payload) {
           applyThemeToDocument(payload.theme, payload.shouldUseDarkColors);
           applyWindowMaterial(payload);
-          setMaterial(payload.macWindowMaterial);
         }
       } catch {
         if (live) {
@@ -108,9 +105,7 @@ export const RendererProviders = ({ children }: { children: ReactNode }) => {
   return (
     <TranslationReady.Provider value={revision}>
       <NotificationViewport>
-        <WindowChrome material={material}>
-          <ReconciliationLayer>{children}</ReconciliationLayer>
-        </WindowChrome>
+        <ReconciliationLayer>{children}</ReconciliationLayer>
       </NotificationViewport>
     </TranslationReady.Provider>
   );

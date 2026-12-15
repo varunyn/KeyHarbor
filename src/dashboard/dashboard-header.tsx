@@ -22,7 +22,6 @@ type Props = Pick<
   | "search"
   | "setSearch"
   | "actionBusy"
-  | "lock"
   | "menu"
   | "setMenu"
   | "cliReady"
@@ -38,7 +37,6 @@ export const DashboardHeader = ({
   search,
   setSearch,
   actionBusy,
-  lock,
   menu,
   setMenu,
   cliReady,
@@ -62,7 +60,7 @@ export const DashboardHeader = ({
   };
 
   return (
-    <header className={cn("dash-topbar", topBarClass)}>
+    <header className={cn("dash-topbar", topBarClass)} data-window-drag="">
       <div className="flex min-w-0 shrink-0 items-center gap-3">
         <SidebarToggle expanded={sidebarOpen} onToggle={toggleSidebar} />
         <nav
@@ -90,25 +88,13 @@ export const DashboardHeader = ({
           autoComplete="off"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="bg-secondary/50 border-border h-10 pr-14 pl-9 text-[13px]"
+          className="bg-secondary/50 border-border h-8 pr-12 pl-9 text-[13px]"
         />
         <kbd className="dash-search-kbd text-muted-foreground border-border/80 bg-background/50 pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border px-1.5 py-0.5 font-mono text-[10px]">
           ⌘K
         </kbd>
       </div>
       <div className="dash-toolbar flex shrink-0 items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          type="button"
-          className="dh-btn dh-btn-secondary h-10 gap-2 px-4 text-[13px] font-medium"
-          id="lock-btn"
-          disabled={actionBusy !== null}
-          onClick={() => lock()}
-        >
-          <Icon name="lock" />
-          <span>{t("dashboard.lock")}</span>
-        </Button>
         <DropdownMenu
           open={menu === "actions"}
           onOpenChange={(open) => setMenu(open ? "actions" : null)}
@@ -118,7 +104,7 @@ export const DashboardHeader = ({
               variant="secondary"
               size="icon"
               type="button"
-              className="dh-btn-icon size-10"
+              className="dh-btn-icon size-8"
               id="settings-dropdown-btn"
               aria-label={t("dashboard.a11y.menuLabel")}
             >
@@ -131,7 +117,7 @@ export const DashboardHeader = ({
           >
             <DropdownMenuItem
               id="install-cli-btn"
-              className="hover:bg-secondary flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px]"
+              className="hover:bg-secondary flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px]"
               disabled={!cliReady || actionBusy !== null}
               onSelect={() => onCli(cliInstalled ? "uninstall" : "install")}
             >
@@ -140,7 +126,7 @@ export const DashboardHeader = ({
             </DropdownMenuItem>
             <DropdownMenuItem
               id="settings-btn"
-              className="hover:bg-secondary flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px]"
+              className="hover:bg-secondary flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px]"
               onSelect={() => navigate("settings")}
             >
               <Icon name="settings" className="text-muted-foreground" />
@@ -152,7 +138,7 @@ export const DashboardHeader = ({
           variant="default"
           size="sm"
           type="button"
-          className="dh-btn dh-btn-primary h-10 gap-2 px-4 text-[13px] font-medium"
+          className="dh-btn dh-btn-primary h-8 gap-2 px-3 text-[13px] font-medium"
           id="add-project-btn"
           aria-label={t("dashboard.addProject")}
           title={t("dashboard.addProject")}

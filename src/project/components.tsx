@@ -105,35 +105,35 @@ export const SecretTable = ({
         aria-label={t("project.a11y.tableLabel")}
         style={{ display: showRows ? "" : "none" }}
       >
-        <thead className="bg-background/95 border-border sticky top-0 z-10 border-b text-[11px] backdrop-blur-xs">
+        <thead className="bg-background/95 border-border sticky top-0 z-10 border-b text-xs backdrop-blur-xs">
           <tr>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium tracking-wider uppercase"
+              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.name")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium tracking-wider uppercase"
+              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.value")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium tracking-wider uppercase"
+              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.status")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-left font-medium tracking-wider uppercase"
+              className="text-muted-foreground px-3 py-2.5 text-left font-medium"
             >
               {t("project.table.updated")}
             </th>
             <th
               scope="col"
-              className="text-muted-foreground px-3 py-2.5 text-right font-medium tracking-wider uppercase"
+              className="text-muted-foreground px-3 py-2.5 text-right font-medium"
             >
               <span className="sr-only">{t("project.table.actions")}</span>
             </th>
@@ -172,7 +172,7 @@ export const SecretTable = ({
                   isSelected && "bg-primary/10 hover:bg-primary/15"
                 )}
               >
-                <td className="px-3 py-4">
+                <td className="px-3 py-3">
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -182,7 +182,7 @@ export const SecretTable = ({
                         >
                           {entry.key}
                         </span>
-                        <span className="text-primary shrink-0 text-[10px] font-medium">
+                        <span className="text-muted-foreground shrink-0 text-[10px] font-medium">
                           {t(
                             entry.type === "secret"
                               ? "project.table.typeSecret"
@@ -198,7 +198,7 @@ export const SecretTable = ({
                           {entry.tags?.map((tag) => (
                             <span
                               key={tag}
-                              className="text-primary/80 text-[11px]"
+                              className="text-muted-foreground/80 text-[11px]"
                             >
                               #{tag}
                             </span>
@@ -237,21 +237,21 @@ export const SecretTable = ({
                     </Button>
                   </div>
                 </td>
-                <td className="px-3 py-4">
+                <td className="px-3 py-3">
                   <span className="text-muted-foreground block max-w-[240px] truncate font-mono">
                     {mask(entry.value)}
                   </span>
                 </td>
-                <td className="px-3 py-4 whitespace-nowrap">
-                  <Pill status={entry.status} />
+                <td className="px-3 py-3 whitespace-nowrap">
+                  <Pill status={entry.status} hideConfig />
                 </td>
                 <td
-                  className="text-muted-foreground px-3 py-4 whitespace-nowrap tabular-nums"
+                  className="text-muted-foreground px-3 py-3 whitespace-nowrap tabular-nums"
                   title={formatDate(entry.updatedAt)}
                 >
                   {relative(entry.updatedAt)}
                 </td>
-                <td className="px-3 py-4 text-right">
+                <td className="px-3 py-3 text-right">
                   <div className="flex items-center justify-end gap-1">
                     <Button
                       variant="ghost"

@@ -29,28 +29,6 @@ export const Icon = ({
   );
 };
 
-export const MONOGRAM_TONES = [
-  "bg-sky-500/15 text-sky-400 border border-sky-500/30",
-  "bg-success/15 text-success border border-success/30",
-  "bg-warning/15 text-warning border border-warning/30",
-  "bg-purple-500/15 text-purple-400 border border-purple-500/30",
-  "bg-teal-500/15 text-teal-400 border border-teal-500/30",
-  "bg-muted text-muted-foreground border border-border",
-];
-
-export const monogram = (name: string) => {
-  const clean = name.replaceAll(/[^A-Za-z0-9]/gu, "").toUpperCase();
-  let hash = 0;
-  // Split UTF-16 units to keep existing project colors stable for all names.
-  for (const character of name.split("")) {
-    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) % 4_294_967_296;
-  }
-  return {
-    initials: (clean.slice(0, 2) || "?").padEnd(2, "·"),
-    tone: hash % 6,
-  };
-};
-
 export const formatDate = (value: string | undefined, now: number) => {
   if (!value) {
     return "—";
@@ -88,18 +66,4 @@ export const formatAccessTime = (timestamp: number, now: number) => {
     return t("dashboard.time.hoursAgo", { count: hours });
   }
   return formatDate(new Date(timestamp).toISOString(), now);
-};
-
-export const isToday = (value?: string) => {
-  if (!value) {
-    return false;
-  }
-  const date = new Date(value);
-  const today = new Date();
-  return (
-    Number.isFinite(date.getTime()) &&
-    date.getFullYear() === today.getFullYear() &&
-    date.getMonth() === today.getMonth() &&
-    date.getDate() === today.getDate()
-  );
 };

@@ -1,5 +1,11 @@
 import { cn } from "./utils";
 
+/** The folder a folder-derived Project name ends with, or the whole name. */
+export const projectLeafName = (name: string) => {
+  const separator = name.lastIndexOf(" → ");
+  return separator === -1 ? name : name.slice(separator + 3);
+};
+
 export const ProjectName = ({
   name,
   className,

@@ -12,6 +12,8 @@ import {
 import { Input } from "../renderer/ui/input";
 import { cn } from "../renderer/ui/utils";
 import { Icon } from "./components";
+import type { ProjectView, ProjectViewCounts } from "./project-views";
+import { ProjectViews } from "./project-views";
 
 type ProjectExportMode = "example" | "references" | "backup" | "raw";
 interface ProjectToolbarProps {
@@ -23,6 +25,9 @@ interface ProjectToolbarProps {
   setFilterType: (type: string) => void;
   filterStatus: string;
   setFilterStatus: (status: string) => void;
+  view: ProjectView;
+  setView: (view: ProjectView) => void;
+  viewCounts: ProjectViewCounts;
   targetReady: boolean;
   onExport: (mode: ProjectExportMode) => void;
 }
@@ -54,6 +59,9 @@ export const ProjectToolbar = ({
   setFilterType,
   filterStatus,
   setFilterStatus,
+  view,
+  setView,
+  viewCounts,
   targetReady,
   onExport,
 }: ProjectToolbarProps) => (
@@ -65,7 +73,7 @@ export const ProjectToolbar = ({
       <Input
         type="search"
         id="searchInput"
-        className="bg-secondary/30 secrets-search-input h-9 border-transparent pr-8 pl-9 text-[13px] shadow-none"
+        className="bg-secondary/30 secrets-search-input h-8 border-transparent pr-8 pl-9 text-[13px] shadow-none"
         placeholder={t("project.searchPlaceholder")}
         aria-label={t("project.a11y.searchLabel")}
         value={search}
@@ -88,7 +96,7 @@ export const ProjectToolbar = ({
             variant="ghost"
             size="icon"
             type="button"
-            className="size-9"
+            className="size-8"
             id="filterBtn"
             aria-expanded={menu === "filter"}
             title={t("project.filter")}
@@ -155,6 +163,7 @@ export const ProjectToolbar = ({
         </DropdownMenuContent>
       </div>
     </DropdownMenu>
+    <ProjectViews view={view} setView={setView} counts={viewCounts} />
     <span className="flex-1" />
     <DropdownMenu
       open={menu === "export"}
@@ -166,7 +175,7 @@ export const ProjectToolbar = ({
             variant="ghost"
             size="sm"
             type="button"
-            className="h-9 gap-2 px-3 text-[13px] font-medium"
+            className="h-8 gap-2 px-3 text-[13px] font-medium"
             id="exportBtn"
             aria-expanded={menu === "export"}
           >
@@ -229,7 +238,7 @@ export const ProjectActions = ({
       variant="outline"
       size="sm"
       type="button"
-      className="h-9 gap-2 px-3 text-[13px] font-medium"
+      className="h-8 gap-2 px-3 text-[13px] font-medium"
       id="importBtn"
       disabled={!targetReady}
       onClick={onImport}
@@ -241,7 +250,7 @@ export const ProjectActions = ({
       variant="default"
       size="sm"
       type="button"
-      className="h-9 gap-2 px-3 text-[13px] font-medium"
+      className="h-8 gap-2 px-3 text-[13px] font-medium"
       id="newBtn"
       aria-label={t("project.newSecret")}
       title={t("project.newSecret")}

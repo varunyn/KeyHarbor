@@ -6,7 +6,7 @@ import {
   projectScreenReducer,
 } from "./project-screen-reducer";
 import type { Modal, SecretDraft } from "./project-screen-reducer";
-import type { ProjectView } from "./project-sidebar";
+import type { ProjectView } from "./project-views";
 
 // Every UI reveal hides itself after 30 seconds.
 const REVEAL_MS = 30_000;
