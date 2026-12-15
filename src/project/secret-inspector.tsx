@@ -44,7 +44,7 @@ const Inspector = ({
   return (
     <div className="space-y-6">
       <section aria-label={t("project.table.value")}>
-        <div className="bg-card border-border space-y-3 rounded-xl border p-4">
+        <div className="space-y-3">
           <div className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
             <Icon name="lock" className="size-3.5" />
             <span>
@@ -101,7 +101,7 @@ const Inspector = ({
       </section>
       {entry.description && (
         <section aria-label={t("project.inspector.description")}>
-          <p className="text-muted-foreground bg-secondary/30 border-border/40 rounded-lg border p-3 text-xs leading-relaxed">
+          <p className="text-foreground/90 text-[13px] leading-relaxed">
             {entry.description}
           </p>
         </section>
@@ -110,13 +110,10 @@ const Inspector = ({
         className="space-y-2"
         aria-label={t("project.inspector.metadata")}
       >
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold">
           {t("project.inspector.metadata")}
         </h3>
-        <dl
-          className="bg-card border-border grid grid-cols-2 gap-2 rounded-xl border p-3.5 text-xs"
-          id="metaGrid"
-        >
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs" id="metaGrid">
           <div>
             <dt className="text-muted-foreground">
               {t("project.inspector.created")}
@@ -151,7 +148,7 @@ const Inspector = ({
                 : t("project.inspector.neverExpires")}
             </dd>
           </div>
-          <div className="border-border/50 col-span-2 border-t pt-1">
+          <div className="col-span-2">
             <dt className="text-muted-foreground">
               {t("project.inspector.vault")}
             </dt>
@@ -160,14 +157,14 @@ const Inspector = ({
         </dl>
       </section>
       <section className="space-y-2" aria-label={t("project.inspector.tags")}>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold">
           {t("project.inspector.tags")}
         </h3>
         {entry.tags?.length ? (
           <div className="flex flex-wrap gap-1.5">
             {entry.tags.map((tag) => (
               <span
-                className="bg-secondary border-border text-primary rounded-full border px-2 py-0.5 text-[11px]"
+                className="bg-secondary text-muted-foreground rounded-full px-2 py-0.5 text-[11px]"
                 key={tag}
               >
                 #{tag}
@@ -181,15 +178,15 @@ const Inspector = ({
         )}
       </section>
       <section className="space-y-2" aria-label={t("project.inspector.usage")}>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold">
           {t("project.inspector.usage")}
         </h3>
         {usage.length ? (
-          <ul className="divide-border/40 border-border bg-card divide-y overflow-hidden rounded-xl border text-xs">
+          <ul className="divide-border/40 divide-y text-xs">
             {usage.map((item, index) => (
               <li
                 key={`${item.timestamp}:${index}`}
-                className="flex items-center justify-between p-2.5"
+                className="flex items-center justify-between py-2"
               >
                 <span className="text-foreground font-medium">
                   {item.action}
@@ -207,17 +204,14 @@ const Inspector = ({
         )}
       </section>
       <section className="space-y-2" aria-label={t("project.inspector.audit")}>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold">
           {t("project.inspector.audit")}
         </h3>
-        <ul
-          className="divide-border/40 border-border bg-card divide-y overflow-hidden rounded-xl border text-xs"
-          id="auditList"
-        >
+        <ul className="divide-border/40 divide-y text-xs" id="auditList">
           {audit.map((item, index) => (
             <li
               key={`${item.timestamp}:${index}`}
-              className="flex items-center justify-between p-2.5"
+              className="flex items-center justify-between py-2"
             >
               <span className="text-foreground font-medium">{item.text}</span>
               <time className="text-muted-foreground">
@@ -277,7 +271,7 @@ export const InspectorPanel = ({
   >
     <div className="border-border/40 inspector-head flex items-center gap-3 border-b p-4">
       <span
-        className="bg-secondary/80 border-border text-primary type-icon flex size-8 shrink-0 items-center justify-center rounded-lg border"
+        className="bg-secondary text-muted-foreground type-icon flex size-8 shrink-0 items-center justify-center rounded-lg"
         id="inspectorIcon"
       >
         <Icon

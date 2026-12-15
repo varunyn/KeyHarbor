@@ -2,6 +2,10 @@ import { useState } from "react";
 
 import { i18n } from "../renderer/i18n";
 import { Button } from "../renderer/ui/button";
+import {
+  segmentedGroupClass,
+  segmentedItemClass,
+} from "../renderer/ui/segmented";
 import { Select } from "../renderer/ui/select";
 import { cn } from "../renderer/ui/utils";
 import type { EnvironmentSummary, EnvironmentTarget } from "./bridge";
@@ -237,7 +241,7 @@ export const EnvironmentControls = ({
   return (
     <>
       <fieldset
-        className="bg-secondary/60 border-border environment-tabs inline-flex items-center gap-1 rounded-lg border p-1 max-md:hidden"
+        className={cn(segmentedGroupClass, "environment-tabs max-md:hidden")}
         aria-label={t("project.environments.selectorLabel")}
       >
         {environments.map((environment) => {
@@ -248,12 +252,7 @@ export const EnvironmentControls = ({
               size="sm"
               type="button"
               key={environment.id}
-              className={cn(
-                "h-7 rounded-md px-3 text-xs font-medium transition-all",
-                isActive
-                  ? "bg-primary/10 text-primary font-semibold shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
+              className={segmentedItemClass(isActive)}
               aria-pressed={isActive}
               disabled={disabled || busy}
               title={environment.name}

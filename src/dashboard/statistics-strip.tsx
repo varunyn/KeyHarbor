@@ -1,6 +1,6 @@
 import type { ProjectStatistics } from "../project/bridge";
 import { cn } from "../renderer/ui/utils";
-import { Icon, t } from "./dashboard-display";
+import { t } from "./dashboard-display";
 import { isToneName, TONE_CLASSES } from "./icon-registry";
 
 export const StatisticsStrip = ({
@@ -16,22 +16,16 @@ export const StatisticsStrip = ({
   const expired = statistics.hasExpired;
   const metrics = [
     {
-      icon: "folder",
-      iconTone: "",
       label: t("dashboard.statistics.totalProjects"),
       tone: "",
       value: statistics.totalProjects,
     },
     {
-      icon: "key",
-      iconTone: "",
       label: t("dashboard.statistics.totalSecrets"),
       tone: "",
       value: statistics.totalSecrets,
     },
     {
-      icon: "clock",
-      iconTone: expiryTone,
       label: t(
         expired
           ? "dashboard.statistics.expiringAndExpired"
@@ -41,52 +35,37 @@ export const StatisticsStrip = ({
       value: statistics.expiringSecrets,
     },
     {
-      icon: "activity",
-      iconTone: "",
       label: t("dashboard.statistics.recentAccess"),
       tone: "",
       value: statistics.recentAccessCount,
     },
   ];
   return (
-    <div className="dash-strip-wrap mb-6" id="stripWrap">
+    <div className="dash-strip-wrap" id="stripWrap">
       <section
-        className="dash-strip grid grid-cols-2 gap-3 lg:grid-cols-4"
+        className="dash-strip border-border/60 flex flex-wrap items-end gap-x-10 gap-y-4 border-y py-4"
         id="overviewStrip"
         aria-label={t("dashboard.statistics.overview")}
       >
         {metrics.map((metric) => (
-          <div
-            className="dash-metric bg-card border-border/80 flex items-center justify-between rounded-xl border p-4 shadow-xs"
-            key={metric.label}
-          >
-            <div>
-              <span className="m-label text-muted-foreground block text-xs">
-                {metric.label}
-              </span>
-              <span
-                className={cn(
-                  "m-value text-foreground font-mono text-2xl font-semibold tracking-tight",
-                  isToneName(metric.tone) ? TONE_CLASSES[metric.tone] : ""
-                )}
-              >
-                {metric.value}
-              </span>
-            </div>
-            <div
+          <div className="dash-metric min-w-[96px]" key={metric.label}>
+            <span
               className={cn(
-                "m-icon bg-secondary text-primary flex size-9 items-center justify-center rounded-lg",
-                isToneName(metric.iconTone) ? TONE_CLASSES[metric.iconTone] : ""
+                "m-value text-foreground block text-xl font-semibold tracking-tight tabular-nums",
+                isToneName(metric.tone) ? TONE_CLASSES[metric.tone] : ""
               )}
             >
-              <Icon name={metric.icon} />
-            </div>
+              {metric.value}
+            </span>
+            <span className="m-label text-muted-foreground block text-xs">
+              {metric.label}
+            </span>
           </div>
         ))}
+        <p className="dash-stat-note text-muted-foreground ml-auto text-xs">
+          {t("dashboard.statistics.scopeLabel")}
+        </p>
       </section>
-      <p className="dash-stat-note text-muted-foreground mt-2 text-right text-xs">
-        {t("dashboard.statistics.scopeLabel")}
-      </p>
     </div>
   );
 };

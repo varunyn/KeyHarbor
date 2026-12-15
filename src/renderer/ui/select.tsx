@@ -83,7 +83,7 @@ export const Select = <Value extends string>({
               value={option.value}
               disabled={option.disabled}
               title={option.label}
-              className="focus:bg-accent focus:text-accent-foreground relative flex min-h-8 cursor-pointer items-center rounded-md py-1.5 pr-8 pl-2 text-xs outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+              className="focus:bg-accent focus:text-accent-foreground relative flex min-h-8 items-center rounded-md py-1.5 pr-8 pl-2 text-xs outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
             >
               <SelectPrimitive.ItemText className="min-w-0 flex-1 truncate">
                 {option.label}

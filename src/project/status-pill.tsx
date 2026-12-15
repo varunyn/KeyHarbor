@@ -11,14 +11,26 @@ const PILL_STYLES: Record<Status, string> = {
   rotate: "bg-warning/15 text-warning border-warning/20",
 };
 
-export const Pill = ({ status }: { status: Status }) => (
-  <span
-    className={cn(
-      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-      PILL_STYLES[status]
-    )}
-  >
-    <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-    {t(`project.status.${status === "rotate" ? "rotateSoon" : status}`)}
-  </span>
-);
+/** In the secrets table, entries with no lifecycle signal show no status. */
+export const Pill = ({
+  status,
+  hideConfig = false,
+}: {
+  status: Status;
+  hideConfig?: boolean;
+}) =>
+  hideConfig && status === "config" ? (
+    <span className="text-muted-foreground/60" aria-hidden="true">
+      —
+    </span>
+  ) : (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+        PILL_STYLES[status]
+      )}
+    >
+      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+      {t(`project.status.${status === "rotate" ? "rotateSoon" : status}`)}
+    </span>
+  );

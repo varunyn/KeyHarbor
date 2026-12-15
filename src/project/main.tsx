@@ -391,7 +391,6 @@ const ProjectApp = () => {
     view,
   } = useProjectScreenState();
   const { open: indexOpen, toggleSidebar, closeSidebar } = useSidebarState();
-  const [syncAt, setSyncAt] = useState(() => Date.now());
   const [statusClock, setStatusClock] = useState(() => Date.now());
   const [configResult, setConfigResult] = useState<
     ConfigurationResult | { state: "loading" | "unavailable" } | null
@@ -587,7 +586,6 @@ const ProjectApp = () => {
         const data = result.data || {};
         setSecrets(data);
         setLoadState("ready");
-        setSyncAt(Date.now());
         void refreshConfiguration();
         const shouldOpenInspector = Boolean(
           initial &&
@@ -1055,7 +1053,6 @@ const ProjectApp = () => {
     });
     const offSync = window.keyharbor.vault.onVaultDataSynced(() => {
       retireTargetLifetime();
-      setSyncAt(Date.now());
       // Fresh Environment metadata re-runs the target effect, which reloads
       // favorites, secrets, and configuration for the selected Environment.
       void loadEnvironmentSummaries();
@@ -1094,7 +1091,6 @@ const ProjectApp = () => {
   ]);
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setSyncAt(Date.now());
       setStatusClock(Date.now());
     }, 30_000);
     return () => window.clearInterval(timer);
@@ -2573,14 +2569,7 @@ const ProjectApp = () => {
         <ProjectSidebar
           indexOpen={indexOpen}
           closeSidebar={closeSidebar}
-          view={view}
-          setView={setView}
-          totalCount={entries.length}
-          attention={attention}
-          favoriteCount={
-            entries.filter((entry) => favorites.includes(entry.key)).length
-          }
-          syncAt={syncAt}
+          projectName={projectName}
         />
         <main className="secrets-main bg-background flex h-full min-w-0 flex-1 flex-col overflow-hidden">
           <ProjectTopbar
@@ -2633,6 +2622,14 @@ const ProjectApp = () => {
             setFilterType={setFilterType}
             filterStatus={filterStatus}
             setFilterStatus={setFilterStatus}
+            view={view}
+            setView={setView}
+            viewCounts={{
+              all: entries.length,
+              attention,
+              favorites: entries.filter((e) => favorites.includes(e.key))
+                .length,
+            }}
             targetReady={Boolean(target)}
             onExport={(mode) => {
               if (mode === "raw") {

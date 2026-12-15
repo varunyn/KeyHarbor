@@ -32,7 +32,6 @@ export const useDashboardData = (
     setProjects,
     setShowStatistics,
     setStatistics,
-    setSyncAt,
     setVaults,
     settingsWarningRef,
     vaultsRef,
@@ -176,7 +175,6 @@ export const useDashboardData = (
             : null
         );
       }
-      setSyncAt(Date.now());
       setLoadState("ready");
     } catch {
       if (!isCurrentRead(epoch, vaultId)) {
@@ -197,7 +195,6 @@ export const useDashboardData = (
     setProjects,
     setShowStatistics,
     setStatistics,
-    setSyncAt,
     settingsWarningRef,
   ]);
 

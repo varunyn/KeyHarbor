@@ -1,44 +1,26 @@
-import type { ReactNode } from "react";
-
-import type { ThemeChangePayload } from "../project/bridge";
-import { cn } from "./ui/utils";
-
+/**
+ * macOS draws the window background (Liquid Glass or sidebar vibrancy) behind the
+ * transparent page. The sidebar stays clear so the material shows through, the
+ * traffic lights sit in its top band, and the content area stays opaque.
+ */
 export const nativeWindowStyles = {
   canvas: "in-[.mac-native-window]:bg-transparent",
-  inspector:
-    "in-[.mac-native-window]:bg-card in-[.mac-native-window]:max-[1100px]:top-[48px] in-[.mac-native-window]:max-[1100px]:h-[calc(100dvh-48px)]",
+  inspector: "in-[.mac-native-window]:bg-card",
   selectedNavigation:
-    "in-[.mac-native-window]:bg-secondary in-[.mac-native-window]:text-foreground",
+    "in-[.mac-native-window]:bg-foreground/10 in-[.mac-native-window]:text-foreground",
   sidebar:
-    "in-[.mac-native-window]:bg-background/90 in-[.mac-opaque-window]:bg-card in-[.mac-native-window]:max-[861px]:top-[48px] in-[.mac-native-window]:max-[861px]:h-[calc(100dvh-48px)] in-[.mac-native-window]:max-[861px]:bg-card",
+    "in-[.mac-native-window:not(.mac-opaque-window)]:bg-transparent in-[.mac-opaque-window]:bg-card in-[.mac-native-window]:pt-[52px] in-[.mac-native-window]:max-[861px]:bg-card",
+  sidebarRail: "in-[.mac-native-window]:w-[78px]",
+  // Below 861px the sidebar becomes a drawer, so the toolbar clears the traffic lights itself.
   toolbar:
-    "in-[.mac-native-window]:bg-background in-[.mac-native-window]:backdrop-blur-none",
+    "in-[.mac-native-window]:bg-background in-[.mac-native-window]:backdrop-blur-none in-[.mac-native-window]:max-[861px]:pl-[84px]",
 } as const;
 
-export const WindowChrome = ({
-  children,
-  material,
-}: {
-  children: ReactNode;
-  material: ThemeChangePayload["macWindowMaterial"];
-}) => {
-  if (!material) {
-    return children;
-  }
-  return (
-    <div className="flex h-dvh flex-col overflow-hidden">
-      <header
-        aria-hidden="true"
-        className={cn(
-          "bg-background/90 text-foreground in-[.window-blurred]:text-muted-foreground flex h-[48px] shrink-0 items-center justify-center px-24 text-[13px] font-semibold select-none [-webkit-app-region:drag]",
-          material === "opaque" && "bg-card"
-        )}
-      >
-        KeyHarbor
-      </header>
-      <div className="[&>main]:bg-background min-h-0 flex-1 [&>.h-dvh]:h-full [&>.h-screen]:h-full">
-        {children}
-      </div>
-    </div>
-  );
-};
+/** The band beside the traffic lights; dragging it moves the window. */
+export const TitlebarDragRegion = () => (
+  <div
+    aria-hidden="true"
+    data-window-drag=""
+    className="absolute inset-x-0 top-0 hidden h-[52px] in-[.mac-native-window]:block"
+  />
+);

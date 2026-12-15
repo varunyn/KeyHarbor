@@ -42,7 +42,6 @@ export const useDashboardState = () => {
   const [cliReady, setCliReady] = useState(false);
   const { open: sidebarOpen, toggleSidebar, closeSidebar } = useSidebarState();
   const [projectFilter, setProjectFilter] = useState<"all" | "starred">("all");
-  const [syncAt, setSyncAt] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   const dialogStateRef = useRef<DialogKind>(null);
   const modalFocusEpochRef = useRef(0);
@@ -147,7 +146,6 @@ export const useDashboardState = () => {
     setShowStatistics,
     setSortMode,
     setStatistics,
-    setSyncAt,
     setVaults,
     setViewMode,
     settingsWarningRef,
@@ -155,7 +153,6 @@ export const useDashboardState = () => {
     sidebarOpen,
     sortMode,
     statistics,
-    syncAt,
     toggleSidebar,
     vaults,
     vaultsRef,

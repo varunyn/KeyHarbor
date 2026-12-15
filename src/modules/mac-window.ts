@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import type { BrowserWindow } from "electron";
-import { app, nativeTheme } from "electron";
+import { app, nativeTheme, systemPreferences } from "electron";
 
 export type MacWindowMaterial = "glass" | "vibrancy" | "opaque";
 interface NativeMaterial {
@@ -73,4 +73,31 @@ export const updateMacWindowMaterial = (
   window.setBackgroundColor(reduced ? opaqueColor : "#00000000");
   materials.set(window, material);
   return material;
+};
+
+const HEX_COLOR = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu;
+
+/** The user's macOS accent color; Chromium's CSS AccentColor is a fixed default in Electron. */
+export const getSystemAccentColor = (): string | null => {
+  if (process.platform !== "darwin") {
+    return null;
+  }
+  const value = systemPreferences.getAccentColor();
+  return HEX_COLOR.test(value) ? `#${value.slice(0, 6).toLowerCase()}` : null;
+};
+
+export const getMacWindowAppearance = (window: BrowserWindow | null) => ({
+  macWindowMaterial: getMacWindowMaterial(window),
+  systemAccentColor: getSystemAccentColor(),
+});
+
+/** Re-broadcast appearance when the system theme or accent color changes. */
+export const watchMacAppearance = (onChange: () => void): void => {
+  nativeTheme.on("updated", onChange);
+  if (process.platform === "darwin") {
+    systemPreferences.subscribeNotification(
+      "AppleColorPreferencesChangedNotification",
+      onChange
+    );
+  }
 };

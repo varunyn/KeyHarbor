@@ -4,6 +4,7 @@ export type AppTheme = "system" | "light" | "dark";
 
 export interface ThemeChangePayload {
   macWindowMaterial?: "glass" | "vibrancy" | "opaque" | null;
+  systemAccentColor?: string | null;
   theme: AppTheme;
   shouldUseDarkColors: boolean;
 }

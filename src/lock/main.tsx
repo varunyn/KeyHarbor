@@ -1,8 +1,8 @@
 import React from "react";
 
+import { LockScreen } from "../renderer/lock-screen";
 import { mountRenderer } from "../renderer/mount";
 import { RendererProviders } from "../renderer/providers";
-import { LockScreen } from "../renderer/screens";
 
 const mount = document.querySelector<HTMLElement>("#lock-root");
 if (!mount) {

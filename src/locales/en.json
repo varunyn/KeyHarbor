@@ -42,7 +42,6 @@
       "distinctProjects": "Use a different Project name for each selected folder."
     },
     "title": "Projects",
-    "subtitle": "Manage encrypted environment secrets across your local projects.",
     "crumbsVault": "Vault",
     "addProject": "New Project",
     "lock": "Lock Vault",
@@ -53,11 +52,11 @@
     "uninstalling": "Uninstalling...",
     "searchPlaceholder": "Search projects...",
     "sidebar": {
-      "unlocked": "Vault unlocked",
-      "synced": "Refreshed {{time}}",
-      "navProjects": "Projects",
+      "navAllProjects": "All Projects",
       "navActivity": "Activity",
-      "navSettings": "Settings"
+      "navSettings": "Settings",
+      "projectsSection": "Projects",
+      "noProjects": "No projects yet"
     },
     "statistics": {
       "totalProjects": "Total Projects",
@@ -85,14 +84,10 @@
       "secrets": "Most secrets"
     },
     "card": {
-      "activeToday": "Active today",
       "lastAccessed": "Most recently accessed {{time}}",
       "openProject": "Open project {{name}}",
-      "localProject": "Local environment secrets",
-      "storedLocally": "Stored in this vault",
       "environmentOne": "1 Environment",
-      "environments": "{{count}} Environments",
-      "open": "Open Project"
+      "environments": "{{count}} Environments"
     },
     "emptyState": {
       "title": "No projects found",
@@ -232,17 +227,13 @@
       "searchProjects": "Find a project…",
       "noProjectsFound": "No matching projects",
       "allProjects": "All projects",
-      "viewsLabel": "Views",
       "viewAll": "All secrets",
       "viewAttention": "Needs attention",
       "viewRecent": "Recently changed",
-      "viewFavorites": "Favorites",
-      "synced": "Synced {{time}}"
+      "viewFavorites": "Favorites"
     },
     "header": {
       "localVault": "Local encrypted vault",
-      "title": "Secrets",
-      "description": "Credentials and configuration for this Project.",
       "vaultSubtitle": "{{vault}} vault"
     },
     "summary": {
@@ -511,7 +502,6 @@
     "loadingSecrets": "Loading secrets\u2026",
     "loadError": "Couldn't load secrets.",
     "a11y": {
-      "viewsLabel": "Views",
       "searchLabel": "Search secrets",
       "inspectorLabel": "Secret inspector",
       "crumbsLabel": "Breadcrumb",
@@ -535,7 +525,6 @@
   },
   "logs": {
     "title": "Access Logs",
-    "description": "Review recorded access and activity in your local vault.",
     "loading": "Loading logs…",
     "clearAll": "Clear All Logs",
     "export": "Export",
@@ -647,7 +636,6 @@
     "preferences": "Preferences..."
   },
   "settings": {
-    "description": "Manage your workspace, app behavior, and Vault.",
     "sections": {
       "appearance": {
         "title": "Appearance",
@@ -855,8 +843,6 @@
     }
   },
   "setup": {
-    "title": "KeyHarbor",
-    "subtitle": "Secure Credential Management",
     "cardTitle": "Master Password Setup",
     "password": "Master Password",
     "passwordPlaceholder": "Enter a strong password",

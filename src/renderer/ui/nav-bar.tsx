@@ -4,7 +4,7 @@ import { nativeWindowStyles } from "../window-chrome";
 import { cn } from "./utils";
 
 export const topBarClass = cn(
-  "border-border/60 bg-background/80 flex h-16 shrink-0 items-center justify-between gap-3 border-b px-6 backdrop-blur-xs",
+  "border-border/60 bg-background/80 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b px-6 backdrop-blur-xs",
   nativeWindowStyles.toolbar
 );
 
@@ -34,7 +34,12 @@ export const AppTopBar = ({
   id?: string;
   ariaLabel?: string;
 }) => (
-  <header className={cn(topBarClass, className)} id={id} aria-label={ariaLabel}>
+  <header
+    className={cn(topBarClass, className)}
+    id={id}
+    aria-label={ariaLabel}
+    data-window-drag=""
+  >
     <div className="flex min-w-0 flex-1 items-center gap-3">{left}</div>
     {center ? (
       <div className="relative mx-auto w-full max-w-[420px] min-w-[120px] flex-1">

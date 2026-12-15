@@ -10,8 +10,9 @@ import {
   normalizeSettings,
 } from "./modules/desktop-settings";
 import {
-  getMacWindowMaterial,
+  getMacWindowAppearance,
   updateMacWindowMaterial,
+  watchMacAppearance,
 } from "./modules/mac-window";
 import { sessionErrorResponse } from "./modules/project-bridge-support";
 import { newVaultPasswordFailure } from "./modules/vault-password-policy";
@@ -154,7 +155,7 @@ const broadcastTheme = (theme: AppTheme) => {
         win.setBackgroundColor(bg);
       }
       win.webContents.send("theme:changed", {
-        macWindowMaterial: getMacWindowMaterial(win),
+        ...getMacWindowAppearance(win),
         shouldUseDarkColors,
         theme,
       });
@@ -1446,9 +1447,7 @@ const setupIpcHandlers = () => {
   ipcMain.handle("theme:get", (event) => {
     const settings = loadSettings();
     return {
-      macWindowMaterial: getMacWindowMaterial(
-        BrowserWindow.fromWebContents(event.sender)
-      ),
+      ...getMacWindowAppearance(BrowserWindow.fromWebContents(event.sender)),
       shouldUseDarkColors: nativeTheme.shouldUseDarkColors,
       theme: settings.theme,
     };
@@ -1704,7 +1703,7 @@ app.whenReady().then(async () => {
   const initialSettings = loadSettings();
   applyTheme(initialSettings.theme);
 
-  nativeTheme.on("updated", () => broadcastTheme(loadSettings().theme));
+  watchMacAppearance(() => broadcastTheme(loadSettings().theme));
 
   try {
     const { default: contextMenu } = await import("electron-context-menu");

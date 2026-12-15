@@ -5,6 +5,9 @@ import * as React from "react";
 
 import { cn } from "./utils";
 
+// macOS 26 (Liquid Glass) draws push buttons as capsules; plain ghost controls keep their shape.
+const capsule = "in-data-[window-material=glass]:rounded-full";
+
 const buttonVariants = cva(
   "focus-visible:ring-offset-background focus-visible:ring-ring text-foreground inline-flex appearance-none items-center justify-center gap-2 rounded-lg border border-transparent bg-transparent font-sans text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-[16px] [&_svg]:shrink-0",
   {
@@ -20,15 +23,12 @@ const buttonVariants = cva(
         sm: "h-8 rounded-lg px-3 text-xs",
       },
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        default: `bg-primary-solid text-primary-solid-foreground hover:bg-primary-solid/90 ${capsule}`,
+        destructive: `bg-destructive text-destructive-foreground hover:bg-destructive/90 ${capsule}`,
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        outline:
-          "border-input bg-background hover:bg-accent hover:text-accent-foreground border",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        outline: `border-input bg-background hover:bg-accent hover:text-accent-foreground border ${capsule}`,
+        secondary: `bg-secondary text-secondary-foreground hover:bg-secondary/80 ${capsule}`,
       },
     },
   }

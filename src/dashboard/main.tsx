@@ -28,8 +28,6 @@ const App = () => {
     openDialog,
     removeVault,
     projects,
-    syncAt,
-    now,
     dialogStateRef,
     closeSidebar,
     showStatistics,
@@ -74,10 +72,10 @@ const App = () => {
         removeVault={removeVault}
         openCreateVault={openCreateVault}
         openImportVault={openImportVault}
-        projectsCount={projects.length}
+        projects={projects}
+        favorites={dashboard.favorites}
+        lock={dashboard.lock}
         closeSidebar={closeSidebar}
-        syncAt={syncAt}
-        now={now}
         dialogStateRef={dialogStateRef}
       />
       <main className="dash-main bg-background flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -88,7 +86,6 @@ const App = () => {
           search={dashboard.search}
           setSearch={dashboard.setSearch}
           actionBusy={dashboard.actionBusy}
-          lock={dashboard.lock}
           menu={dashboard.menu}
           setMenu={dashboard.setMenu}
           cliReady={dashboard.cliReady}
@@ -98,14 +95,9 @@ const App = () => {
           openDialog={dashboard.openDialog}
         />
         <div className="dash-canvas flex-1 space-y-6 overflow-y-auto p-6 lg:p-8">
-          <div className="dash-heading space-y-1">
-            <h1 className="text-foreground text-2xl font-semibold tracking-tight">
-              {t("dashboard.title")}
-            </h1>
-            <p className="dash-subtitle text-muted-foreground text-xs">
-              {t("dashboard.subtitle")}
-            </p>
-          </div>
+          <h1 className="dash-heading text-foreground text-2xl font-semibold tracking-tight">
+            {t("dashboard.title")}
+          </h1>
           {showStatistics && statistics && (
             <StatisticsStrip statistics={statistics} />
           )}
@@ -155,27 +147,6 @@ const App = () => {
             />
           )}
         </div>
-        <footer className="dash-footer bg-card/90 border-border text-muted-foreground fixed right-4 bottom-3 z-20 flex items-center gap-3 rounded-lg border px-3 py-1.5 text-xs shadow-sm backdrop-blur-xs">
-          <span>
-            <kbd className="bg-secondary/80 border-border rounded border px-1 py-0.5 font-mono text-[10px]">
-              Enter
-            </kbd>{" "}
-            {t("dashboard.card.open")}
-          </span>
-          <span>
-            <kbd className="bg-secondary/80 border-border rounded border px-1 py-0.5 font-mono text-[10px]">
-              ⌘K / Ctrl+K
-            </kbd>{" "}
-            {t("dashboard.a11y.searchLabel")}
-          </span>
-          <span className="dash-footer-local hidden items-center gap-1.5 min-[1001px]:inline-flex">
-            <span
-              className="dash-sync-dot bg-success size-1.5 rounded-full"
-              aria-hidden="true"
-            />
-            {t("dashboard.card.storedLocally")}
-          </span>
-        </footer>
       </main>
       <DashboardDialog
         dialog={dialog}

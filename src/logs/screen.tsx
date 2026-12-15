@@ -73,7 +73,7 @@ export const LogsScreen = () => {
             onClick={() => {
               void exportLogs();
             }}
-            className="h-10 gap-2 px-4 text-[13px]"
+            className="h-8 gap-2 px-3 text-[13px]"
           >
             <Download className="size-4" aria-hidden="true" />
             {t("logs.export")}
@@ -83,7 +83,7 @@ export const LogsScreen = () => {
               <Button
                 variant="secondary"
                 size="icon"
-                className="size-10"
+                className="size-8"
                 aria-label={t("dashboard.a11y.menuLabel")}
                 title={t("dashboard.a11y.menuLabel")}
                 disabled={busy}
@@ -112,16 +112,13 @@ export const LogsScreen = () => {
       }
     >
       <div className="flex min-h-0 flex-1 flex-col px-6 pt-6 pb-4 lg:px-8">
-        <div className="mb-5 shrink-0 space-y-1">
+        <div className="mb-5 shrink-0">
           <h1
             id="title"
             className="text-foreground text-2xl font-semibold tracking-tight"
           >
             {t("logs.title")}
           </h1>
-          <p className="text-muted-foreground text-xs">
-            {t("logs.description")}
-          </p>
         </div>
         <div className="mb-4 flex shrink-0 flex-wrap items-center gap-3">
           <div className="relative max-w-[420px] min-w-[180px] flex-1">
@@ -132,7 +129,7 @@ export const LogsScreen = () => {
             <Input
               id="logs-search"
               aria-label={t("logs.searchPlaceholder")}
-              className="bg-secondary/40 h-10 pl-9 text-[13px]"
+              className="bg-secondary/40 h-8 pl-9 text-[13px]"
               type="search"
               placeholder={t("logs.searchPlaceholder")}
               value={search}
@@ -148,7 +145,7 @@ export const LogsScreen = () => {
                 id="category-filter"
                 variant="secondary"
                 size="sm"
-                className="h-10 min-w-[120px] justify-between gap-3 px-3 text-[13px]"
+                className="h-8 min-w-[120px] justify-between gap-3 px-3 text-[13px]"
                 aria-label={`${t("logs.filterLabel")}: ${t(`logs.categories.${category}`)}`}
                 title={t("logs.filterLabel")}
               >
@@ -175,7 +172,7 @@ export const LogsScreen = () => {
                   <DropdownMenuRadioItem
                     key={value}
                     value={value}
-                    className="cursor-pointer py-2 pr-2.5 pl-8 text-[13px]"
+                    className="py-2 pr-2.5 pl-8 text-[13px]"
                   >
                     {t(`logs.categories.${value}`)}
                   </DropdownMenuRadioItem>
@@ -186,7 +183,7 @@ export const LogsScreen = () => {
         </div>
         <div
           ref={container}
-          className="border-border bg-card min-h-0 flex-1 overflow-y-auto rounded-xl border"
+          className="border-border/60 min-h-0 flex-1 overflow-y-auto border-t"
           id="logs-container"
           onScroll={loadMore}
           aria-label={t("logs.title")}

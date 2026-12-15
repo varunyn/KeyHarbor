@@ -8,6 +8,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "../renderer/ui/dropdown-menu";
+import {
+  segmentedGroupClass,
+  segmentedItemClass,
+} from "../renderer/ui/segmented";
 import { cn } from "../renderer/ui/utils";
 import { Icon, t } from "./dashboard-display";
 import type { SortMode } from "./dashboard-types";
@@ -41,31 +45,26 @@ export const ProjectFilters = ({
 }: Props) => (
   <div className="dash-section-head mb-4 flex flex-wrap items-center gap-3">
     <fieldset
-      className="dash-filters m-0 flex min-w-0 items-center gap-2 border-0 p-0"
+      className={cn("dash-filters", segmentedGroupClass)}
       aria-label={t("dashboard.filters.label")}
     >
       <Button
-        variant="secondary"
+        variant="ghost"
         size="sm"
         type="button"
-        className={cn(
-          "h-8 px-3 text-xs",
-          projectFilter === "all" &&
-            "bg-primary/10 text-primary border-primary/20"
-        )}
+        className={segmentedItemClass(projectFilter === "all")}
         aria-pressed={projectFilter === "all"}
         onClick={() => setProjectFilter("all")}
       >
         {t("dashboard.filters.all", { count: projects.length })}
       </Button>
       <Button
-        variant="secondary"
+        variant="ghost"
         size="sm"
         type="button"
         className={cn(
-          "h-8 gap-1.5 px-3 text-xs",
-          projectFilter === "starred" &&
-            "bg-primary/10 text-primary border-primary/20"
+          segmentedItemClass(projectFilter === "starred"),
+          "gap-1.5"
         )}
         aria-pressed={projectFilter === "starred"}
         onClick={() => setProjectFilter("starred")}
@@ -78,15 +77,12 @@ export const ProjectFilters = ({
       </Button>
     </fieldset>
     <span className="spacer flex-1" />
-    <div className="dash-seg bg-secondary/80 border-border inline-flex gap-0.5 rounded-lg border p-0.5">
+    <div className={cn("dash-seg", segmentedGroupClass)}>
       <Button
         variant="ghost"
         size="icon"
         type="button"
-        className={cn(
-          "text-muted-foreground size-7 rounded-md",
-          viewMode === "grid" && "bg-card text-foreground font-medium shadow-xs"
-        )}
+        className={cn(segmentedItemClass(viewMode === "grid"), "w-7 px-0")}
         id="viewGridBtn"
         aria-label={t("dashboard.viewToggle.grid")}
         aria-pressed={viewMode === "grid"}
@@ -98,10 +94,7 @@ export const ProjectFilters = ({
         variant="ghost"
         size="icon"
         type="button"
-        className={cn(
-          "text-muted-foreground size-7 rounded-md",
-          viewMode === "list" && "bg-card text-foreground font-medium shadow-xs"
-        )}
+        className={cn(segmentedItemClass(viewMode === "list"), "w-7 px-0")}
         id="viewListBtn"
         aria-label={t("dashboard.viewToggle.list")}
         aria-pressed={viewMode === "list"}

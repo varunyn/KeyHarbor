@@ -41,7 +41,7 @@ export const CommandItem = ({
 }: ComponentProps<typeof CommandPrimitive.Item>) => (
   <CommandPrimitive.Item
     className={cn(
-      "text-foreground data-[selected=true]:bg-secondary flex min-h-[32px] cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13px] outline-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
+      "text-foreground data-[selected=true]:bg-secondary flex min-h-[32px] items-center gap-2.5 rounded-md px-2 text-[13px] outline-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
       className
     )}
     {...props}
