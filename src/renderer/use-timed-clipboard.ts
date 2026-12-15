@@ -4,13 +4,25 @@ export interface UseTimedClipboardOptions {
   timeoutMs?: number;
 }
 
+// Marks a copied secret that still needs clearing. It survives navigation because an
+// asynchronous clipboard write started during page unload does not finish.
+const PENDING_CLEAR_KEY = "keyharbor.clipboardPendingClear";
+
+const hasPendingClear = () =>
+  window.sessionStorage.getItem(PENDING_CLEAR_KEY) !== null;
+
 export const useTimedClipboard = (options: UseTimedClipboardOptions = {}) => {
   const { timeoutMs = 30_000 } = options;
   const clipboardTimer = useRef<number | null>(null);
 
+  // Only a value KeyHarbor copied is cleared; anything else the user copied stays.
   const clearClipboard = useCallback(async () => {
+    if (!hasPendingClear()) {
+      return;
+    }
     try {
       await navigator.clipboard.writeText("");
+      window.sessionStorage.removeItem(PENDING_CLEAR_KEY);
     } catch {
       // Clipboard access can be unavailable after the window or session closes.
     }
@@ -22,6 +34,7 @@ export const useTimedClipboard = (options: UseTimedClipboardOptions = {}) => {
       try {
         await navigator.clipboard.writeText(text);
         copied = true;
+        window.sessionStorage.setItem(PENDING_CLEAR_KEY, "1");
       } catch {
         copied = false;
       }
@@ -37,16 +50,17 @@ export const useTimedClipboard = (options: UseTimedClipboardOptions = {}) => {
     [clearClipboard, timeoutMs]
   );
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Finish a clear that an earlier page started but could not complete.
+    void clearClipboard();
+    return () => {
       if (clipboardTimer.current) {
         window.clearTimeout(clipboardTimer.current);
         clipboardTimer.current = null;
         void clearClipboard();
       }
-    },
-    [clearClipboard]
-  );
+    };
+  }, [clearClipboard]);
 
   return {
     clearClipboard,
