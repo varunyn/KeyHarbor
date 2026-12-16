@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.1](https://github.com/varunyn/KeyHarbor/compare/v2.5.0...v2.5.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* remove flashes and layout shifts when moving around the workspace ([92948f4](https://github.com/varunyn/KeyHarbor/commit/92948f42a98202d1dcf85e8f08e29dac9727b0b2))
+
 ## [2.5.0](https://github.com/varunyn/KeyHarbor/compare/v2.4.1...v2.5.0) (2026-12-15)
 
 
