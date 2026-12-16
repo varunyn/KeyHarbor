@@ -12,7 +12,7 @@ import { ProjectMonogram } from "./project-monogram";
 import { projectLeafName } from "./project-name";
 import { SidebarLink, sidebarIconClass } from "./sidebar-row";
 import { cn } from "./utils";
-import { WorkspaceVaultLink } from "./vault-sidebar-entry";
+import { WorkspaceVaultMenu } from "./vault-menu";
 
 export type WorkspacePage = "projects" | "project" | "activity" | "settings";
 
@@ -38,10 +38,12 @@ const SidebarProjects = ({
   open,
   names,
   activeProject,
+  onOpenProject,
 }: {
   open: boolean;
   names: readonly string[];
   activeProject?: string;
+  onOpenProject?: (name: string) => void;
 }) => {
   const { t } = useRendererTranslation();
   const heading = t("dashboard.sidebar.projectsSection");
@@ -79,6 +81,7 @@ const SidebarProjects = ({
               label={projectLeafName(name)}
               title={name}
               selected={selected}
+              onNavigate={onOpenProject && (() => onOpenProject(name))}
               icon={<ProjectMonogram name={name} size={open ? "sm" : "rail"} />}
             />
           );
@@ -103,6 +106,7 @@ export const WorkspaceSidebar = ({
   open,
   onClose,
   onLock = lockActiveVault,
+  onOpenProject,
   projects,
   vaultControl,
 }: {
@@ -111,6 +115,8 @@ export const WorkspaceSidebar = ({
   open: boolean;
   onClose: () => void;
   onLock?: () => void | Promise<void>;
+  /** Opens a Project without reloading the window, when the page supports it. */
+  onOpenProject?: (name: string) => void;
   projects?: WorkspaceProjects;
   vaultControl?: ReactNode;
 }) => {
@@ -150,7 +156,7 @@ export const WorkspaceSidebar = ({
       >
         <TitlebarDragRegion />
         <div className={cn("mb-3 w-full", !open && "flex justify-center")}>
-          {vaultControl ?? <WorkspaceVaultLink open={open} />}
+          {vaultControl ?? <WorkspaceVaultMenu open={open} />}
         </div>
         <nav
           aria-label={t("dashboard.a11y.primaryNav")}
@@ -176,6 +182,7 @@ export const WorkspaceSidebar = ({
           open={open}
           names={names}
           activeProject={activeProject}
+          onOpenProject={onOpenProject}
         />
         <div
           className={cn(

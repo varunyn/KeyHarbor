@@ -731,7 +731,6 @@
     "selector": {
       "buttonLabel": "Vault",
       "activeVault": "Vault: {{name}}",
-      "openManager": "{{vault}}. Manage Vaults on Projects.",
       "newVault": "New Vault",
       "importVault": "Import Vault"
     },

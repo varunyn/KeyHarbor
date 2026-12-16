@@ -1,4 +1,5 @@
 import { WorkspaceSidebar } from "../renderer/ui/workspace-sidebar";
+import { openProjectInPlace } from "./project-navigation";
 
 export const ProjectSidebar = ({
   indexOpen,
@@ -14,5 +15,6 @@ export const ProjectSidebar = ({
     activeProject={projectName}
     open={indexOpen}
     onClose={closeSidebar}
+    onOpenProject={openProjectInPlace}
   />
 );

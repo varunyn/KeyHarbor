@@ -18,6 +18,15 @@
 /* Pixel-based type tokens keep the UI readable with the legacy 13px root.
    Preserve the existing rem-based spacing and control dimensions. */
 @theme {
+  /* Loading indicators wait before appearing so fast loads never flash one. */
+  --animate-delayed-in: delayed-in 150ms ease-out 400ms both;
+
+  @keyframes delayed-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   --text-xs: 12px;
   --text-xs--line-height: 18px;
   --text-sm: 13px;

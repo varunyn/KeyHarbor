@@ -13,6 +13,23 @@ const htmlEntries = Object.fromEntries(
     .map((file) => [`views/${file.slice(0, -5)}`, path.join(viewsRoot, file)])
 );
 
+/**
+ * Each page's entry script draws the whole window in its first render, so let
+ * it hold the first paint: navigating between pages then never shows an empty
+ * window.
+ */
+const renderBlockingEntry = {
+  name: "render-blocking-entry",
+  transformIndexHtml: {
+    handler: (html) =>
+      html.replace(
+        '<script type="module" ',
+        '<script type="module" blocking="render" '
+      ),
+    order: "post",
+  },
+};
+
 export default defineConfig({
   base: "./",
   build: {
@@ -20,7 +37,7 @@ export default defineConfig({
     outDir: outputRoot,
     rollupOptions: { input: htmlEntries },
   },
-  plugins: [tailwindcss()],
+  plugins: [tailwindcss(), renderBlockingEntry],
   publicDir: false,
   resolve: { alias: { "@": path.join(sourceRoot, "src") } },
   root: path.join(sourceRoot, "src"),

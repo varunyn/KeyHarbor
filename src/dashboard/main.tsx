@@ -22,7 +22,6 @@ const App = () => {
     menu,
     setMenu,
     loadVaults,
-    activeVault,
     vaults,
     switchVault,
     openDialog,
@@ -65,7 +64,6 @@ const App = () => {
         menu={menu}
         setMenu={setMenu}
         loadVaults={loadVaults}
-        activeVault={activeVault}
         vaults={vaults}
         switchVault={switchVault}
         openDialog={openDialog}
@@ -73,6 +71,7 @@ const App = () => {
         openCreateVault={openCreateVault}
         openImportVault={openImportVault}
         projects={projects}
+        projectsReady={loadState === "ready"}
         favorites={dashboard.favorites}
         lock={dashboard.lock}
         closeSidebar={closeSidebar}

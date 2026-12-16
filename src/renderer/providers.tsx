@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useReducer } from "react";
 import type { ReactNode } from "react";
 
 import type { AppTheme, ThemeChangePayload } from "../project/bridge";
+import { readBootTheme, saveBootTheme } from "./boot-cache";
 import { i18n } from "./i18n";
 import { NotificationViewport } from "./notifications";
 import { ReconciliationLayer } from "./reconciliation";
@@ -53,6 +54,15 @@ const applyWindowMaterial = (payload: ThemeChangePayload) => {
   );
 };
 
+// Paint the first frame with the previous page's theme and window material;
+// the main process confirms or corrects them once the page has mounted.
+const bootTheme = readBootTheme();
+if (bootTheme) {
+  applyThemeToDocument(bootTheme.theme, bootTheme.shouldUseDarkColors);
+  applyWindowMaterial(bootTheme);
+}
+document.body.classList.add(`platform-${window.platform}`);
+
 export const RendererProviders = ({ children }: { children: ReactNode }) => {
   const [revision, bump] = useReducer((value: number) => value + 1, 0);
   useEffect(() => {
@@ -75,6 +85,7 @@ export const RendererProviders = ({ children }: { children: ReactNode }) => {
       if (live) {
         applyThemeToDocument(payload.theme, payload.shouldUseDarkColors);
         applyWindowMaterial(payload);
+        saveBootTheme(payload);
       }
     });
 
@@ -84,6 +95,7 @@ export const RendererProviders = ({ children }: { children: ReactNode }) => {
         if (live && payload) {
           applyThemeToDocument(payload.theme, payload.shouldUseDarkColors);
           applyWindowMaterial(payload);
+          saveBootTheme(payload);
         }
       } catch {
         if (live) {

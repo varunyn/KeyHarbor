@@ -19,6 +19,7 @@ import {
 } from "../renderer/ui/popover";
 import { ProjectName } from "../renderer/ui/project-name";
 import type { ProjectRecord } from "./bridge";
+import { openProjectInPlace } from "./project-navigation";
 
 export const ProjectSwitcher = ({
   menu,
@@ -81,9 +82,7 @@ export const ProjectSwitcher = ({
                 onSelect={() => {
                   setMenu(null);
                   if (project.name !== projectName) {
-                    nav(
-                      `project.html?name=${encodeURIComponent(project.name)}`
-                    );
+                    openProjectInPlace(project.name);
                   }
                 }}
               >

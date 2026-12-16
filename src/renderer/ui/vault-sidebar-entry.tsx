@@ -1,23 +1,18 @@
 import { ChevronsUpDown } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useEffect, useState } from "react";
 
 import logoUrl from "../../assets/icon.png";
 import { useRendererTranslation } from "../providers";
 import { Button } from "./button";
 import { cn } from "./utils";
 
-export const vaultMenuHash = "#vaults";
-
 export const VaultSidebarEntry = ({
   open,
   vaultName,
-  link,
   ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & {
   open: boolean;
   vaultName?: string;
-  link?: boolean;
 }) => {
   const { t } = useRendererTranslation();
   const label = vaultName
@@ -56,13 +51,10 @@ export const VaultSidebarEntry = ({
   return (
     <Button
       {...props}
-      asChild={link}
       variant="ghost"
-      type={link ? undefined : "button"}
+      type="button"
       title={label}
-      aria-label={
-        link ? t("vault.selector.openManager", { vault: label }) : label
-      }
+      aria-label={label}
       className={cn(
         "hover:bg-foreground/5 data-[state=open]:bg-foreground/10 border-transparent no-underline hover:no-underline",
         open
@@ -70,40 +62,7 @@ export const VaultSidebarEntry = ({
           : "size-10 rounded-lg p-0"
       )}
     >
-      {link ? (
-        <a href={`dashboard.html${vaultMenuHash}`}>{content}</a>
-      ) : (
-        content
-      )}
+      {content}
     </Button>
   );
-};
-
-export const WorkspaceVaultLink = ({ open }: { open: boolean }) => {
-  const [vaultName, setVaultName] = useState<string>();
-  useEffect(() => {
-    let live = true;
-    const readActiveVault = async () => {
-      try {
-        const result = await window.keyharbor.vault.list();
-        if (live && result.success) {
-          setVaultName(result.data.find((vault) => vault.isActive)?.name);
-        }
-      } catch {
-        // The link remains available when Vault metadata cannot be loaded.
-      }
-    };
-    void readActiveVault();
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        void readActiveVault();
-      }
-    };
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      live = false;
-      window.removeEventListener("pageshow", onPageShow);
-    };
-  }, []);
-  return <VaultSidebarEntry open={open} vaultName={vaultName} link />;
 };
